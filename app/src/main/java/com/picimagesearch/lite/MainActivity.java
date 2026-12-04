@@ -147,6 +147,9 @@ public class MainActivity extends Activity {
     private boolean lensSessionReady = false;
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
     private int lensPollCount = 0;
+    private int stableBottomPolls = 0;
+    private int lastLensHeight = -1;
+    private boolean lensAutoFinishStarted = false;
     private final Set<String> collectedLensLinks = new LinkedHashSet<>();
 
     private void search(Uri image) {
@@ -222,6 +225,9 @@ public class MainActivity extends Activity {
     // every visual result while we collect product links in parallel.
     private void loadLensResultsInBackground(String resultUrl) {
         lensPollCount = 0;
+        stableBottomPolls = 0;
+        lastLensHeight = -1;
+        lensAutoFinishStarted = false;
         if (backgroundLensView != null) {
             backgroundLensView.stopLoading();
             backgroundLensView.destroy();
@@ -281,22 +287,55 @@ public class MainActivity extends Activity {
         backgroundLensView.loadUrl(resultUrl);
     }
 
+    // Automatically scroll the Lens result document and harvest each newly
+    // loaded batch. The user only chooses the image; no manual scrolling/tap.
     private void pollLensDom() {
-        if (backgroundLensView == null || lensPollCount >= 18) {
-            if (status != null) status.setText("انتهى فحص الصفحة. روابط AliExpress المكتشفة: " + collectedLensLinks.size());
+        if (backgroundLensView == null || lensAutoFinishStarted) return;
+        if (lensPollCount >= 90) {
+            autoFinishLensResults();
             return;
         }
         lensPollCount++;
-        String script = "(function(){var a=[...document.querySelectorAll('a[href]')].map(x=>x.href);" +
-                "if(window.LensResults)window.LensResults.onLinks(JSON.stringify(a));" +
-                "return a.length;})()";
+        String script = "(function(){"
+                + "var out=new Set();"
+                + "document.querySelectorAll('a[href]').forEach(function(a){"
+                + "['href','data-href','data-url','data-target'].forEach(function(k){var v=a.getAttribute(k);if(v)out.add(v);});"
+                + "if(a.href)out.add(a.href);});"
+                + "var el=document.scrollingElement||document.documentElement;"
+                + "var before=el.scrollTop, step=Math.max(500,Math.floor(window.innerHeight*0.85));"
+                + "el.scrollTop=Math.min(before+step,Math.max(0,el.scrollHeight-el.clientHeight));"
+                + "if(window.LensResults)window.LensResults.onLinks(JSON.stringify(Array.from(out)));"
+                + "return JSON.stringify({height:el.scrollHeight,top:el.scrollTop,client:el.clientHeight});"
+                + "})()";
         backgroundLensView.evaluateJavascript(script, value -> {
-            if (lensPollCount < 18 && backgroundLensView != null) {
-                uiHandler.postDelayed(this::pollLensDom, 1200);
-            } else if (status != null) {
-                status.setText("انتهى فحص الصفحة. روابط AliExpress المكتشفة: " + collectedLensLinks.size());
+            if (backgroundLensView == null || lensAutoFinishStarted) return;
+            try {
+                String json = value == null ? "{}" : value;
+                if (json.length() >= 2 && json.startsWith("\"") && json.endsWith("\""))
+                    json = json.substring(1, json.length() - 1).replace("\\\"", "\"").replace("\\\\", "\\");
+                org.json.JSONObject state = new org.json.JSONObject(json);
+                int height = state.optInt("height", 0);
+                int top = state.optInt("top", 0);
+                int client = state.optInt("client", 0);
+                if (height == lastLensHeight && top + client >= height - 12) stableBottomPolls++;
+                else stableBottomPolls = 0;
+                lastLensHeight = height;
+            } catch (Exception ignored) { }
+            if (status != null) status.setText("يفحص نتائج Google Lens تلقائيًا... روابط المنتجات: " + collectedLensLinks.size());
+            // Keep checking for delayed cards at the bottom before opening.
+            if (stableBottomPolls >= 8 && !collectedLensLinks.isEmpty()) {
+                autoFinishLensResults();
+            } else {
+                uiHandler.postDelayed(this::pollLensDom, 1600);
             }
         });
+    }
+
+    private void autoFinishLensResults() {
+        if (lensAutoFinishStarted) return;
+        lensAutoFinishStarted = true;
+        if (status != null) status.setText("انتهى فحص نتائج Lens. تم العثور على " + collectedLensLinks.size() + " رابط منتج.");
+        uiHandler.postDelayed(this::finishLensResults, 700);
     }
 
     private void finishLensResults() {
