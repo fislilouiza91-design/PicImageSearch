@@ -11,6 +11,8 @@ import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.graphics.Typeface;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
@@ -151,15 +153,17 @@ public class MainActivity extends Activity {
         c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/125.0 Mobile Safari/537.36");
         c.setRequestProperty("Accept", "text/html,application/xhtml+xml");
         c.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
+        byte[] imageBytes = makeUploadImage(image);
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+        write(body, "--" + boundary + "\r\nContent-Disposition: form-data; name=\"prg\"\r\n\r\n1\r\n");
+        write(body, "--" + boundary + "\r\nContent-Disposition: form-data; name=\"upfile\"; filename=\"search.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n");
+        body.write(imageBytes);
+        write(body, "\r\n--" + boundary + "--\r\n");
+        byte[] requestBody = body.toByteArray();
+        c.setFixedLengthStreamingMode(requestBody.length);
         try (OutputStream out = c.getOutputStream()) {
-            write(out, "--" + boundary + "\r\nContent-Disposition: form-data; name=\"prg\"\r\n\r\n1\r\n");
-            write(out, "--" + boundary + "\r\nContent-Disposition: form-data; name=\"upfile\"; filename=\"search.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n");
-            try (InputStream in = getContentResolver().openInputStream(image)) {
-                if (in == null) throw new Exception("تعذرت قراءة الصورة");
-                byte[] buf = new byte[8192]; int n;
-                while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
-            }
-            write(out, "\r\n--" + boundary + "--\r\n");
+            out.write(requestBody);
+            out.flush();
         }
         int code = c.getResponseCode();
         InputStream stream = code >= 400 ? c.getErrorStream() : c.getInputStream();
@@ -180,6 +184,42 @@ public class MainActivity extends Activity {
         c.disconnect();
         if (code >= 400 && html.isEmpty()) throw new Exception("Yandex HTTP " + code);
         return result;
+    }
+
+    // Resize and recompress uploads so large camera photos do not trigger HTTP 413.
+    private byte[] makeUploadImage(Uri image) throws Exception {
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        try (InputStream in = getContentResolver().openInputStream(image)) {
+            if (in == null) throw new Exception("تعذرت قراءة الصورة");
+            BitmapFactory.decodeStream(in, null, bounds);
+        }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0)
+            throw new Exception("صيغة الصورة غير مدعومة");
+        int sample = 1;
+        while (Math.max(bounds.outWidth / sample, bounds.outHeight / sample) > 1400)
+            sample *= 2;
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inSampleSize = sample;
+        Bitmap bitmap;
+        try (InputStream in = getContentResolver().openInputStream(image)) {
+            if (in == null) throw new Exception("تعذرت قراءة الصورة");
+            bitmap = BitmapFactory.decodeStream(in, null, options);
+        }
+        if (bitmap == null) throw new Exception("تعذر تجهيز الصورة");
+        try {
+            int quality = 82;
+            ByteArrayOutputStream compressed = new ByteArrayOutputStream();
+            bitmap.compress(Bitmap.CompressFormat.JPEG, quality, compressed);
+            while (compressed.size() > 1200 * 1024 && quality > 48) {
+                quality -= 8;
+                compressed.reset();
+                bitmap.compress(Bitmap.CompressFormat.JPEG, quality, compressed);
+            }
+            return compressed.toByteArray();
+        } finally {
+            bitmap.recycle();
+        }
     }
 
     private boolean isProductReachable(String candidate) {
