@@ -62,7 +62,7 @@ public class MainActivity extends Activity {
         root.addView(title);
 
         TextView intro = new TextView(this);
-        intro.setText("ابحث بالصورة باستخدام Google Lens، واعرض روابط منتجات AliExpress فقط.");
+        intro.setText("ابحث بالصورة باستخدام Google Lens واعرض نتائج البحث كاملة.");
         intro.setTextSize(16);
         intro.setTextColor(0xFF465064);
         intro.setGravity(Gravity.CENTER);
@@ -113,21 +113,18 @@ public class MainActivity extends Activity {
     private void search(Uri image) {
         choose.setEnabled(false);
         progress.setVisibility(View.VISIBLE);
-        status.setText("جارٍ رفع الصورة إلى Google Lens...");
+        status.setText("جارٍ البحث بالصورة عبر Google Lens...");
         worker.execute(() -> {
             try {
                 SearchResult result = googleLensSearch(image);
-                List<String> products = new ArrayList<>();
-                for (String candidate : result.aliexpressUrls) {
-                    if (isProductUrl(candidate) && isProductReachable(candidate)
-                            && !products.contains(candidate)) products.add(candidate);
-                }
-                final List<String> foundProducts = products;
+                final String resultsUrl = result.resultsPage;
                 runOnUiThread(() -> {
                     progress.setVisibility(View.GONE);
                     choose.setEnabled(true);
-                    if (!foundProducts.isEmpty()) showProductLinks(foundProducts);
-                    else status.setText("لم يتم العثور على روابط منتجات صالحة على AliExpress.");
+                    if (resultsUrl != null && (resultsUrl.startsWith("https://lens.google.com/")
+                            || resultsUrl.startsWith("https://www.google.com/")))
+                        showSearchResults(resultsUrl);
+                    else status.setText("لم يتمكن Google Lens من إرجاع صفحة نتائج صالحة.");
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
@@ -176,36 +173,9 @@ public class MainActivity extends Activity {
         c.disconnect();
         if (code >= 400) throw new Exception("Google Lens HTTP " + code);
 
-        // PicImageSearch selects the dedicated Products tab through the udm=37 link.
-        Matcher productsTab = Pattern.compile("href=[\\\"']([^\\\"']*udm=37[^\\\"']*)[\\\"']", Pattern.CASE_INSENSITIVE).matcher(html);
-        if (productsTab.find()) {
-            String tab = decode(productsTab.group(1)).replace("&amp;", "&");
-            if (tab.startsWith("/")) tab = "https://www.google.com" + tab;
-            else if (tab.startsWith("//")) tab = "https:" + tab;
-            if (tab.startsWith("https://www.google.com/") || tab.startsWith("https://lens.google.com/")) {
-                HttpURLConnection p = (HttpURLConnection) new URL(tab).openConnection();
-                p.setConnectTimeout(25000);
-                p.setReadTimeout(35000);
-                p.setInstanceFollowRedirects(true);
-                p.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36");
-                p.setRequestProperty("Referer", "https://lens.google.com/");
-                int pc = p.getResponseCode();
-                InputStream ps = pc >= 400 ? p.getErrorStream() : p.getInputStream();
-                String productHtml = readAll(ps);
-                if (pc < 400 && !productHtml.isEmpty()) {
-                    html = productHtml;
-                    resultUrl = p.getURL().toString();
-                }
-                p.disconnect();
-            }
-        }
-
+        // Keep the final Google Lens URL and let its own page render all result types.
         SearchResult result = new SearchResult();
         result.resultsPage = resultUrl;
-        Matcher urls = Pattern.compile("https?://[^\\\"'<>\\s]+", Pattern.CASE_INSENSITIVE).matcher(html);
-        while (urls.find()) addGoogleResult(result, urls.group());
-        Matcher hrefs = Pattern.compile("href=[\\\"']([^\\\"']+)[\\\"']", Pattern.CASE_INSENSITIVE).matcher(html);
-        while (hrefs.find()) addGoogleResult(result, hrefs.group(1));
         if (html.isEmpty()) throw new Exception("Google Lens أعاد صفحة فارغة");
         return result;
     }
@@ -279,6 +249,39 @@ public class MainActivity extends Activity {
                     || host.toLowerCase().endsWith(".aliexpress.com"))
                     && path != null && (path.contains("/item/") || path.matches(".*/i/[0-9]+[.]html"));
         } catch (Exception ignored) { return false; }
+    }
+
+    // Render the complete Google Lens results page inside the app without filtering.
+    private void showSearchResults(String url) {
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setBackgroundColor(0xFFFFFFFF);
+
+        Button back = new Button(this);
+        back.setText("رجوع لاختيار صورة أخرى");
+        page.addView(back, new LinearLayout.LayoutParams(-1, -2));
+
+        productWebView = new WebView(this);
+        productWebView.getSettings().setJavaScriptEnabled(true);
+        productWebView.getSettings().setDomStorageEnabled(true);
+        productWebView.getSettings().setLoadWithOverviewMode(true);
+        productWebView.getSettings().setUseWideViewPort(true);
+        productWebView.getSettings().setSupportMultipleWindows(true);
+        productWebView.setWebViewClient(new WebViewClient());
+        productWebView.setWebChromeClient(new WebChromeClient());
+        page.addView(productWebView, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        back.setOnClickListener(v -> {
+            if (productWebView != null) {
+                productWebView.stopLoading();
+                productWebView.destroy();
+                productWebView = null;
+            }
+            setContentView(mainView);
+        });
+
+        setContentView(page);
+        productWebView.loadUrl(url);
     }
 
     // Show only verified AliExpress product URLs; hide search and category pages.
