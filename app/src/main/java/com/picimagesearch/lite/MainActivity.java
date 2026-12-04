@@ -10,6 +10,9 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.webkit.WebChromeClient;
 import android.graphics.Typeface;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -37,6 +40,8 @@ public class MainActivity extends Activity {
     private Button choose;
     private ProgressBar progress;
     private Uri selectedImage;
+    private View mainView;
+    private WebView productWebView;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -83,6 +88,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2);
         sp.topMargin = 22;
         root.addView(status, sp);
+        mainView = root;
         setContentView(root);
     }
 
@@ -264,9 +270,54 @@ public class MainActivity extends Activity {
     private static String safeMessage(Exception e) {
         String m = e.getMessage(); return m == null ? e.getClass().getSimpleName() : m;
     }
+    // Keep product pages inside the app instead of launching an external browser.
     private void open(String url) {
-        try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); }
-        catch (Exception e) { status.setText("الرابط: " + url); }
+        try {
+            LinearLayout page = new LinearLayout(this);
+            page.setOrientation(LinearLayout.VERTICAL);
+            page.setBackgroundColor(0xFFFFFFFF);
+
+            Button back = new Button(this);
+            back.setText("رجوع إلى البحث");
+            page.addView(back, new LinearLayout.LayoutParams(-1, -2));
+
+            productWebView = new WebView(this);
+            productWebView.getSettings().setJavaScriptEnabled(true);
+            productWebView.getSettings().setDomStorageEnabled(true);
+            productWebView.getSettings().setLoadWithOverviewMode(true);
+            productWebView.getSettings().setUseWideViewPort(true);
+            productWebView.setWebViewClient(new WebViewClient());
+            productWebView.setWebChromeClient(new WebChromeClient());
+            page.addView(productWebView, new LinearLayout.LayoutParams(-1, 0, 1));
+
+            back.setOnClickListener(v -> {
+                if (productWebView != null) {
+                    productWebView.stopLoading();
+                    productWebView.destroy();
+                    productWebView = null;
+                }
+                setContentView(mainView);
+            });
+
+            setContentView(page);
+            productWebView.loadUrl(url);
+        } catch (Exception e) {
+            status.setText("تعذّر فتح صفحة المنتج داخل التطبيق: " + safeMessage(e));
+            setContentView(mainView);
+        }
+    }
+
+    @Override public void onBackPressed() {
+        if (productWebView != null && productWebView.canGoBack()) {
+            productWebView.goBack();
+        } else if (productWebView != null) {
+            productWebView.stopLoading();
+            productWebView.destroy();
+            productWebView = null;
+            setContentView(mainView);
+        } else {
+            super.onBackPressed();
+        }
     }
 
     @Override protected void onDestroy() {
