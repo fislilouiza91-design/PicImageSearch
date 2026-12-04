@@ -102,6 +102,32 @@ public class MainActivity extends Activity {
         root.addView(status, sp);
         mainView = root;
         setContentView(root);
+
+        // Warm up Google's Lens origin in a persistent WebView first.
+        // WebView owns the durable cookie jar used by subsequent upload requests.
+        lensSessionWebView = new WebView(this);
+        lensSessionWebView.setAlpha(0.01f);
+        lensSessionWebView.getSettings().setJavaScriptEnabled(true);
+        lensSessionWebView.getSettings().setDomStorageEnabled(true);
+        lensSessionWebView.getSettings().setUserAgentString(
+                "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36");
+        CookieManager.getInstance().setAcceptCookie(true);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(lensSessionWebView, true);
+        root.addView(lensSessionWebView, new LinearLayout.LayoutParams(1, 1));
+        lensSessionWebView.setWebViewClient(new WebViewClient() {
+            @Override public void onPageFinished(WebView view, String url) {
+                if (url != null && url.startsWith("https://lens.google.com/")) {
+                    CookieManager.getInstance().flush();
+                    lensSessionReady = true;
+                    if (pendingSearchImage != null) {
+                        Uri image = pendingSearchImage;
+                        pendingSearchImage = null;
+                        startLensUpload(image);
+                    }
+                }
+            }
+        });
+        lensSessionWebView.loadUrl("https://lens.google.com/upload?hl=en");
     }
 
     private void pickImage() {
@@ -120,6 +146,9 @@ public class MainActivity extends Activity {
     }
 
     private WebView backgroundLensView;
+    private WebView lensSessionWebView;
+    private Uri pendingSearchImage;
+    private boolean lensSessionReady = false;
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
     private int lensPollCount = 0;
     private final Set<String> collectedLensLinks = new LinkedHashSet<>();
@@ -128,14 +157,31 @@ public class MainActivity extends Activity {
         selectedImage = image;
         choose.setEnabled(false);
         progress.setVisibility(View.VISIBLE);
-        status.setText("جارٍ إرسال الصورة والبحث عن منتجات AliExpress...");
+        collectedLensLinks.clear();
+        if (lensSessionReady) {
+            startLensUpload(image);
+        } else {
+            pendingSearchImage = image;
+            status.setText("جارٍ تهيئة جلسة Google Lens وحفظ ملفات الارتباط قبل الرفع...");
+            if (lensSessionWebView != null) {
+                lensSessionWebView.loadUrl("https://lens.google.com/upload?hl=en");
+            } else {
+                pendingSearchImage = null;
+                choose.setEnabled(true);
+                progress.setVisibility(View.GONE);
+                status.setText("تعذرت تهيئة جلسة Google Lens. أعد فتح التطبيق.");
+            }
+        }
+    }
+
+    private void startLensUpload(Uri image) {
+        CookieManager.getInstance().flush();
+        status.setText("تم تجهيز جلسة Google Lens. جارٍ رفع الصورة...");
         worker.execute(() -> {
             try {
                 SearchResult result = googleLensSearch(image);
                 collectedLensLinks.addAll(result.aliexpressUrls);
-                runOnUiThread(() -> {
-                    loadLensResultsInBackground(result.resultsPage);
-                });
+                runOnUiThread(() -> loadLensResultsInBackground(result.resultsPage));
             } catch (Exception e) {
                 runOnUiThread(() -> {
                     progress.setVisibility(View.GONE);
@@ -317,15 +363,17 @@ public class MainActivity extends Activity {
                 int code = c.getResponseCode();
                 Map<String, List<String>> responseHeaders = c.getHeaderFields();
                 if (responseHeaders != null) {
-                    List<String> setCookies = responseHeaders.get("Set-Cookie");
-                    if (setCookies != null) {
-                        for (String cookie : setCookies) {
-                            if (cookie != null && !cookie.isEmpty()) {
-                                googleCookies.setCookie("https://lens.google.com", cookie.split(";", 2)[0]);
+                    for (Map.Entry<String, List<String>> header : responseHeaders.entrySet()) {
+                        if (header.getKey() != null && "Set-Cookie".equalsIgnoreCase(header.getKey())
+                                && header.getValue() != null) {
+                            for (String cookie : header.getValue()) {
+                                if (cookie != null && !cookie.isEmpty()) {
+                                    googleCookies.setCookie("https://lens.google.com", cookie);
+                                }
                             }
                         }
-                        googleCookies.flush();
                     }
+                    googleCookies.flush();
                 }
                 if (code == 408 || code == 429 || code >= 500) {
                     throw new java.io.IOException("Google Lens HTTP " + code);
