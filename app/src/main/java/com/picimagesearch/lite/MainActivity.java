@@ -171,11 +171,13 @@ public class MainActivity extends Activity {
             if (lensSessionWebView != null && !lensWarmupInProgress) {
                 lensWarmupInProgress = true;
                 lensSessionWebView.loadUrl("https://lens.google.com/");
+                // Give Google Lens up to five seconds to initialize, then
+                // continue with the image upload even if page loading is slow.
                 uiHandler.postDelayed(() -> {
                     if (pendingSearchImage != null && !lensSessionReady) {
-                        failLensSessionWarmup("انتهت مهلة تهيئة جلسة Google Lens. تحقق من الاتصال ثم أعد البحث.");
+                        completeLensSessionWarmup();
                     }
-                }, 30000);
+                }, 5000);
             } else if (lensSessionWebView == null) {
                 pendingSearchImage = null;
                 choose.setEnabled(true);
