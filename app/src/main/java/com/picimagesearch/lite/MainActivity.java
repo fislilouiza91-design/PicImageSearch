@@ -410,7 +410,7 @@ public class MainActivity extends Activity {
         for (int attempt = 1; attempt <= 3; attempt++) {
             HttpURLConnection c = null;
             try {
-                c = (HttpURLConnection) new URL("https://lens.google.com/v3/upload").openConnection();
+                c = (HttpURLConnection) new URL("https://lens.google.com/v3/upload?q=AliExpress").openConnection();
                 CookieManager googleCookies = CookieManager.getInstance();
                 String existingCookies = googleCookies.getCookie("https://lens.google.com");
                 if (existingCookies != null && !existingCookies.isEmpty()) {
