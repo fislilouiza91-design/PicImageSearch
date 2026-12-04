@@ -2,6 +2,7 @@ package com.picimagesearch.lite;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -123,6 +124,10 @@ public class MainActivity extends Activity {
                 }
             }
         });
+        // Restore the one-time Lens session initialization state across app launches.
+        SharedPreferences lensPrefs = getSharedPreferences("lens_session", MODE_PRIVATE);
+        lensSessionReady = lensPrefs.getBoolean("initialized_after_install", false);
+
         // Session initialization is deferred until the user selects an image.
     }
 
@@ -179,6 +184,9 @@ public class MainActivity extends Activity {
     private void completeLensSessionWarmup() {
         if (pendingSearchImage == null) return;
         CookieManager.getInstance().flush();
+        // Persist only after the first Lens warm-up has completed and cookies are flushed.
+        getSharedPreferences("lens_session", MODE_PRIVATE).edit()
+                .putBoolean("initialized_after_install", true).commit();
         lensSessionReady = true;
         Uri image = pendingSearchImage;
         pendingSearchImage = null;
