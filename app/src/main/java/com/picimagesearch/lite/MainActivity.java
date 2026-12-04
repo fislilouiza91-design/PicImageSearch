@@ -14,6 +14,9 @@ import android.widget.TextView;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.webkit.WebChromeClient;
+import android.webkit.ValueCallback;
+import android.webkit.WebSettings;
+import android.webkit.CookieManager;
 import android.graphics.Typeface;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -45,6 +48,7 @@ public class MainActivity extends Activity {
     private Uri selectedImage;
     private View mainView;
     private WebView productWebView;
+    private ValueCallback<Uri[]> lensFileCallback;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -111,29 +115,8 @@ public class MainActivity extends Activity {
     }
 
     private void search(Uri image) {
-        choose.setEnabled(false);
-        progress.setVisibility(View.VISIBLE);
-        status.setText("جارٍ البحث بالصورة عبر Google Lens...");
-        worker.execute(() -> {
-            try {
-                SearchResult result = googleLensSearch(image);
-                final String resultsUrl = result.resultsPage;
-                runOnUiThread(() -> {
-                    progress.setVisibility(View.GONE);
-                    choose.setEnabled(true);
-                    if (resultsUrl != null && (resultsUrl.startsWith("https://lens.google.com/")
-                            || resultsUrl.startsWith("https://www.google.com/")))
-                        showSearchResults(resultsUrl);
-                    else status.setText("لم يتمكن Google Lens من إرجاع صفحة نتائج صالحة.");
-                });
-            } catch (Exception e) {
-                runOnUiThread(() -> {
-                    progress.setVisibility(View.GONE);
-                    choose.setEnabled(true);
-                    status.setText("تعذّر إكمال البحث: " + safeMessage(e) + "\nقد يمنع محرك البحث الطلبات الآلية أحيانًا.");
-                });
-            }
-        });
+        selectedImage = image;
+        showLensBrowser();
     }
 
     private static class SearchResult {
@@ -251,8 +234,8 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) { return false; }
     }
 
-    // Render the complete Google Lens results page inside the app without filtering.
-    private void showSearchResults(String url) {
+    // Use Google's interactive Lens site and its own file upload in one WebView session.
+    private void showLensBrowser() {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setBackgroundColor(0xFFFFFFFF);
@@ -261,17 +244,56 @@ public class MainActivity extends Activity {
         back.setText("رجوع لاختيار صورة أخرى");
         page.addView(back, new LinearLayout.LayoutParams(-1, -2));
 
-        productWebView = new WebView(this);
-        productWebView.getSettings().setJavaScriptEnabled(true);
-        productWebView.getSettings().setDomStorageEnabled(true);
-        productWebView.getSettings().setLoadWithOverviewMode(true);
-        productWebView.getSettings().setUseWideViewPort(true);
-        productWebView.getSettings().setSupportMultipleWindows(true);
-        productWebView.setWebViewClient(new WebViewClient());
-        productWebView.setWebChromeClient(new WebChromeClient());
-        page.addView(productWebView, new LinearLayout.LayoutParams(-1, 0, 1));
+        TextView hint = new TextView(this);
+        hint.setText("في Google Lens اضغط أيقونة البحث بالصورة أو الكاميرا. سيستخدم التطبيق الصورة التي اخترتها.");
+        hint.setTextSize(14);
+        hint.setPadding(12, 8, 12, 8);
+        hint.setTextColor(0xFF263247);
+        page.addView(hint, new LinearLayout.LayoutParams(-1, -2));
 
+        productWebView = new WebView(this);
+        WebSettings settings = productWebView.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setDatabaseEnabled(true);
+        settings.setLoadWithOverviewMode(true);
+        settings.setUseWideViewPort(true);
+        settings.setJavaScriptCanOpenWindowsAutomatically(true);
+        settings.setSupportMultipleWindows(true);
+        settings.setAllowFileAccess(true);
+        settings.setUserAgentString("Mozilla/5.0 (Linux; Android 15; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Mobile Safari/537.36");
+
+        CookieManager cookies = CookieManager.getInstance();
+        cookies.setAcceptCookie(true);
+        cookies.setAcceptThirdPartyCookies(productWebView, true);
+
+        productWebView.setWebViewClient(new WebViewClient());
+        productWebView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView webView, ValueCallback<Uri[]> callback,
+                    FileChooserParams params) {
+                if (lensFileCallback != null) {
+                    lensFileCallback.onReceiveValue(null);
+                    lensFileCallback = null;
+                }
+                lensFileCallback = callback;
+                if (selectedImage != null) {
+                    lensFileCallback.onReceiveValue(new Uri[]{selectedImage});
+                    lensFileCallback = null;
+                } else {
+                    lensFileCallback.onReceiveValue(null);
+                    lensFileCallback = null;
+                }
+                return true;
+            }
+        });
+
+        page.addView(productWebView, new LinearLayout.LayoutParams(-1, 0, 1));
         back.setOnClickListener(v -> {
+            if (lensFileCallback != null) {
+                lensFileCallback.onReceiveValue(null);
+                lensFileCallback = null;
+            }
             if (productWebView != null) {
                 productWebView.stopLoading();
                 productWebView.destroy();
@@ -281,7 +303,7 @@ public class MainActivity extends Activity {
         });
 
         setContentView(page);
-        productWebView.loadUrl(url);
+        productWebView.loadUrl("https://lens.google.com/");
     }
 
     // Show only verified AliExpress product URLs; hide search and category pages.
