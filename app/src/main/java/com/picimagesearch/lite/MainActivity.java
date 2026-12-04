@@ -283,8 +283,8 @@ public class MainActivity extends Activity {
                 }
                 String boundary = "----PicImageSearchLensBoundary7MA4YWxk";
                 c.setRequestMethod("POST");
-                c.setConnectTimeout(60000 * attempt);
-                c.setReadTimeout(90000 * attempt);
+                c.setConnectTimeout(30000);
+                c.setReadTimeout(180000);
                 c.setInstanceFollowRedirects(true);
                 c.setDoOutput(true);
                 c.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36");
