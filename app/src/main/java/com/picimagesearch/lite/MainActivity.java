@@ -116,14 +116,10 @@ public class MainActivity extends Activity {
         root.addView(lensSessionWebView, new LinearLayout.LayoutParams(1, 1));
         lensSessionWebView.setWebViewClient(new WebViewClient() {
             @Override public void onPageFinished(WebView view, String url) {
-                if (url != null && url.startsWith("https://lens.google.com/")) {
-                    CookieManager.getInstance().flush();
-                    lensSessionReady = true;
-                    if (pendingSearchImage != null) {
-                        Uri image = pendingSearchImage;
-                        pendingSearchImage = null;
-                        startLensUpload(image);
-                    }
+                // Google may redirect to another Google host; do not require
+                // the final URL to remain exactly lens.google.com.
+                if (url != null && url.toLowerCase(java.util.Locale.US).contains("google.com")) {
+                    completeLensSessionWarmup();
                 }
             }
         });
@@ -164,7 +160,10 @@ public class MainActivity extends Activity {
             pendingSearchImage = image;
             status.setText("جارٍ تهيئة جلسة Google Lens وحفظ ملفات الارتباط قبل الرفع...");
             if (lensSessionWebView != null) {
-                lensSessionWebView.loadUrl("https://lens.google.com/upload?hl=en");
+                // Bound the one-time warm-up. Even if Google's page never
+                // fires onPageFinished, proceed with the upload after 8 seconds.
+                uiHandler.postDelayed(this::completeLensSessionWarmup, 8000);
+                lensSessionWebView.loadUrl("https://lens.google.com/");
             } else {
                 pendingSearchImage = null;
                 choose.setEnabled(true);
@@ -172,6 +171,15 @@ public class MainActivity extends Activity {
                 status.setText("تعذرت تهيئة جلسة Google Lens. أعد فتح التطبيق.");
             }
         }
+    }
+
+    private void completeLensSessionWarmup() {
+        if (pendingSearchImage == null) return;
+        CookieManager.getInstance().flush();
+        lensSessionReady = true;
+        Uri image = pendingSearchImage;
+        pendingSearchImage = null;
+        startLensUpload(image);
     }
 
     private void startLensUpload(Uri image) {
