@@ -116,7 +116,37 @@ public class MainActivity extends Activity {
 
     private void search(Uri image) {
         selectedImage = image;
-        showLensBrowser();
+        if (!launchGoogleLensDirect(image)) {
+            showLensBrowser();
+        }
+    }
+
+    // Launch Google Lens directly with the selected content:// image URI.
+    // This follows Chromium's public Lens intent contract and avoids the
+    // manual "Upload image" step on the Lens website.
+    private boolean launchGoogleLensDirect(Uri image) {
+        try {
+            final String googleAppPackage = "com.google.android.googlequicksearchbox";
+            grantUriPermission(googleAppPackage, image, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+
+            Uri lensUri = Uri.parse("googleapp://lens").buildUpon()
+                    .appendQueryParameter("LensBitmapUriKey", image.toString())
+                    .appendQueryParameter("AccountNameUriKey", "")
+                    .appendQueryParameter("IncognitoUriKey", "false")
+                    .appendQueryParameter("ActivityLaunchTimestampNanos",
+                            Long.toString(android.os.SystemClock.elapsedRealtimeNanos()))
+                    .build();
+
+            Intent intent = new Intent(Intent.ACTION_VIEW, lensUri);
+            intent.setPackage(googleAppPackage);
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(intent);
+            status.setText("تم إرسال الصورة مباشرة إلى Google Lens.");
+            return true;
+        } catch (Exception e) {
+            status.setText("تعذر فتح Lens مباشرة، سيتم استخدام صفحة الويب.");
+            return false;
+        }
     }
 
     private static class SearchResult {
