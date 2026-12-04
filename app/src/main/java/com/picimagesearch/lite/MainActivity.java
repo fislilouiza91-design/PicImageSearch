@@ -245,7 +245,7 @@ public class MainActivity extends Activity {
         page.addView(back, new LinearLayout.LayoutParams(-1, -2));
 
         TextView hint = new TextView(this);
-        hint.setText("في Google Lens اضغط أيقونة البحث بالصورة أو الكاميرا. سيستخدم التطبيق الصورة التي اخترتها.");
+        hint.setText("اضغط «تحميل صورة» في Google Lens. سيختار التطبيق الصورة التي حددتها تلقائيًا لبدء البحث.");
         hint.setTextSize(14);
         hint.setPadding(12, 8, 12, 8);
         hint.setTextColor(0xFF263247);
@@ -261,7 +261,7 @@ public class MainActivity extends Activity {
         settings.setJavaScriptCanOpenWindowsAutomatically(true);
         settings.setSupportMultipleWindows(true);
         settings.setAllowFileAccess(true);
-        settings.setUserAgentString("Mozilla/5.0 (Linux; Android 15; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Mobile Safari/537.36");
+        settings.setUserAgentString("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
 
         CookieManager cookies = CookieManager.getInstance();
         cookies.setAcceptCookie(true);
@@ -303,7 +303,7 @@ public class MainActivity extends Activity {
         });
 
         setContentView(page);
-        productWebView.loadUrl("https://lens.google.com/");
+        productWebView.loadUrl("https://lens.google.com/upload?hl=en");
     }
 
     // Show only verified AliExpress product URLs; hide search and category pages.
