@@ -133,8 +133,7 @@ public class MainActivity extends Activity {
                 SearchResult result = googleLensSearch(image);
                 collectedLensLinks.addAll(result.aliexpressUrls);
                 runOnUiThread(() -> {
-                    if (!collectedLensLinks.isEmpty()) finishLensResults();
-                    else loadLensResultsInBackground(result.resultsPage);
+                    loadLensResultsInBackground(result.resultsPage);
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
@@ -158,14 +157,14 @@ public class MainActivity extends Activity {
                         addGoogleResult(parsed, value);
                         collectedLensLinks.addAll(parsed.aliexpressUrls);
                     }
-                    if (!collectedLensLinks.isEmpty()) finishLensResults();
+                    status.setText("صفحة Google Lens ظاهرة. روابط AliExpress المكتشفة: " + collectedLensLinks.size());
                 } catch (Exception ignored) { }
             });
         }
     }
 
-    // Render Google's result page in a tiny, invisible WebView and extract
-    // destination links. The user sees only our native results screen.
+    // Show Google's actual result page inside the app so the user can inspect
+    // every visual result while we collect product links in parallel.
     private void loadLensResultsInBackground(String resultUrl) {
         collectedLensLinks.clear();
         lensPollCount = 0;
@@ -173,27 +172,64 @@ public class MainActivity extends Activity {
             backgroundLensView.stopLoading();
             backgroundLensView.destroy();
         }
+
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setBackgroundColor(0xFFFFFFFF);
+
+        Button back = new Button(this);
+        back.setText("رجوع لاختيار صورة أخرى");
+        page.addView(back, new LinearLayout.LayoutParams(-1, -2));
+
+        TextView resultStatus = new TextView(this);
+        resultStatus.setText("جارٍ تحميل نتائج Google Lens...");
+        resultStatus.setTextSize(14);
+        resultStatus.setPadding(12, 8, 12, 8);
+        resultStatus.setTextColor(0xFF263247);
+        page.addView(resultStatus, new LinearLayout.LayoutParams(-1, -2));
+        status = resultStatus;
+
         backgroundLensView = new WebView(this);
         backgroundLensView.getSettings().setJavaScriptEnabled(true);
         backgroundLensView.getSettings().setDomStorageEnabled(true);
+        backgroundLensView.getSettings().setLoadWithOverviewMode(true);
+        backgroundLensView.getSettings().setUseWideViewPort(true);
         backgroundLensView.getSettings().setUserAgentString(
                 "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36");
+        CookieManager.getInstance().setAcceptCookie(true);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(backgroundLensView, true);
         backgroundLensView.addJavascriptInterface(new LensBridge(), "LensResults");
         backgroundLensView.setWebViewClient(new WebViewClient() {
             @Override public void onPageFinished(WebView view, String url) {
+                resultStatus.setText("صفحة Google Lens محمّلة. جارٍ فحص روابط المنتجات...");
                 pollLensDom();
             }
         });
-        if (mainView instanceof LinearLayout) {
-            ((LinearLayout) mainView).addView(backgroundLensView,
-                    new LinearLayout.LayoutParams(1, 1));
-        }
+
+        Button showLinks = new Button(this);
+        showLinks.setText("عرض روابط AliExpress المكتشفة");
+        page.addView(showLinks, new LinearLayout.LayoutParams(-1, -2));
+        showLinks.setOnClickListener(v -> finishLensResults());
+
+        back.setOnClickListener(v -> {
+            if (backgroundLensView != null) {
+                backgroundLensView.stopLoading();
+                backgroundLensView.destroy();
+                backgroundLensView = null;
+            }
+            choose.setEnabled(true);
+            progress.setVisibility(View.GONE);
+            setContentView(mainView);
+        });
+
+        page.addView(backgroundLensView, new LinearLayout.LayoutParams(-1, 0, 1));
+        setContentView(page);
         backgroundLensView.loadUrl(resultUrl);
     }
 
     private void pollLensDom() {
         if (backgroundLensView == null || lensPollCount >= 18) {
-            if (collectedLensLinks.isEmpty()) finishLensResults();
+            if (status != null) status.setText("انتهى فحص الصفحة. روابط AliExpress المكتشفة: " + collectedLensLinks.size());
             return;
         }
         lensPollCount++;
@@ -201,12 +237,10 @@ public class MainActivity extends Activity {
                 "if(window.LensResults)window.LensResults.onLinks(JSON.stringify(a));" +
                 "return a.length;})()";
         backgroundLensView.evaluateJavascript(script, value -> {
-            if (collectedLensLinks.isEmpty() && lensPollCount < 18) {
+            if (lensPollCount < 18 && backgroundLensView != null) {
                 uiHandler.postDelayed(this::pollLensDom, 1200);
-            } else if (!collectedLensLinks.isEmpty()) {
-                finishLensResults();
-            } else {
-                finishLensResults();
+            } else if (status != null) {
+                status.setText("انتهى فحص الصفحة. روابط AliExpress المكتشفة: " + collectedLensLinks.size());
             }
         });
     }
