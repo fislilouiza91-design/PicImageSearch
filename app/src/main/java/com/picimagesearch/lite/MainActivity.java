@@ -267,66 +267,100 @@ public class MainActivity extends Activity {
         Set<String> aliexpressUrls = new LinkedHashSet<>();
     }
 
-    // Upload the local image to Google Lens and request the product-results view (udm=37).
+    // Upload once per attempt, retrying transient network failures with
+    // progressively longer timeouts. The prepared image bytes are reused.
     private SearchResult googleLensSearch(Uri image) throws Exception {
-        String boundary = "----PicImageSearchLensBoundary7MA4YWxk";
         byte[] imageBytes = makeUploadImage(image);
-        HttpURLConnection c = (HttpURLConnection) new URL("https://lens.google.com/v3/upload").openConnection();
-        CookieManager googleCookies = CookieManager.getInstance();
-        String existingCookies = googleCookies.getCookie("https://lens.google.com");
-        if (existingCookies != null && !existingCookies.isEmpty()) {
-            c.setRequestProperty("Cookie", existingCookies);
-        }
-        c.setRequestMethod("POST");
-        c.setConnectTimeout(30000);
-        c.setReadTimeout(45000);
-        c.setInstanceFollowRedirects(true);
-        c.setDoOutput(true);
-        c.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36");
-        c.setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
-        c.setRequestProperty("Origin", "https://lens.google.com");
-        c.setRequestProperty("Referer", "https://lens.google.com/");
-        c.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
-        ByteArrayOutputStream body = new ByteArrayOutputStream();
-        write(body, "--" + boundary + "\r\nContent-Disposition: form-data; name=\"encoded_image\"; filename=\"image.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n");
-        body.write(imageBytes);
-        write(body, "\r\n--" + boundary + "--\r\n");
-        byte[] requestBody = body.toByteArray();
-        c.setFixedLengthStreamingMode(requestBody.length);
-        try (OutputStream out = c.getOutputStream()) {
-            out.write(requestBody);
-            out.flush();
-        }
-        int code = c.getResponseCode();
-        // Transfer Google's upload-session cookies to the WebView rendering the results.
-        Map<String, List<String>> responseHeaders = c.getHeaderFields();
-        if (responseHeaders != null) {
-            List<String> setCookies = responseHeaders.get("Set-Cookie");
-            if (setCookies != null) {
-                for (String cookie : setCookies) {
-                    if (cookie != null && !cookie.isEmpty()) {
-                        googleCookies.setCookie("https://lens.google.com", cookie.split(";", 2)[0]);
+        Exception lastError = null;
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            HttpURLConnection c = null;
+            try {
+                c = (HttpURLConnection) new URL("https://lens.google.com/v3/upload").openConnection();
+                CookieManager googleCookies = CookieManager.getInstance();
+                String existingCookies = googleCookies.getCookie("https://lens.google.com");
+                if (existingCookies != null && !existingCookies.isEmpty()) {
+                    c.setRequestProperty("Cookie", existingCookies);
+                }
+                String boundary = "----PicImageSearchLensBoundary7MA4YWxk";
+                c.setRequestMethod("POST");
+                c.setConnectTimeout(60000 * attempt);
+                c.setReadTimeout(90000 * attempt);
+                c.setInstanceFollowRedirects(true);
+                c.setDoOutput(true);
+                c.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36");
+                c.setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
+                c.setRequestProperty("Origin", "https://lens.google.com");
+                c.setRequestProperty("Referer", "https://lens.google.com/");
+                c.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
+
+                ByteArrayOutputStream body = new ByteArrayOutputStream();
+                write(body, "--" + boundary + "\r\nContent-Disposition: form-data; name=\"encoded_image\"; filename=\"image.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n");
+                body.write(imageBytes);
+                write(body, "\r\n--" + boundary + "--\r\n");
+                byte[] requestBody = body.toByteArray();
+                c.setFixedLengthStreamingMode(requestBody.length);
+                runOnUiThread(() -> status.setText("جارٍ رفع الصورة إلى Google Lens (المحاولة " + attempt + " من 3)..."));
+                try (OutputStream out = c.getOutputStream()) {
+                    int offset = 0;
+                    while (offset < requestBody.length) {
+                        int count = Math.min(16 * 1024, requestBody.length - offset);
+                        out.write(requestBody, offset, count);
+                        offset += count;
+                    }
+                    out.flush();
+                }
+
+                int code = c.getResponseCode();
+                Map<String, List<String>> responseHeaders = c.getHeaderFields();
+                if (responseHeaders != null) {
+                    List<String> setCookies = responseHeaders.get("Set-Cookie");
+                    if (setCookies != null) {
+                        for (String cookie : setCookies) {
+                            if (cookie != null && !cookie.isEmpty()) {
+                                googleCookies.setCookie("https://lens.google.com", cookie.split(";", 2)[0]);
+                            }
+                        }
+                        googleCookies.flush();
                     }
                 }
-                googleCookies.flush();
+                if (code == 408 || code == 429 || code >= 500) {
+                    throw new java.io.IOException("Google Lens HTTP " + code);
+                }
+                InputStream stream = code >= 400 ? c.getErrorStream() : c.getInputStream();
+                String html = readAll(stream);
+                String resultUrl = c.getURL().toString();
+                if (code >= 400) throw new Exception("Google Lens HTTP " + code);
+                if (html.isEmpty() || !resultUrl.startsWith("https://lens.google.com/")) {
+                    throw new java.io.IOException("لم يكتمل رفع الصورة أو لم يرجع Google رابط النتائج");
+                }
+
+                SearchResult result = new SearchResult();
+                result.resultsPage = resultUrl;
+                result.responseHtml = html;
+                Matcher embedded = Pattern.compile("(?i)https?[^\\s\\\"'<>]*aliexpress\\.com[^\\s\\\"'<>]*").matcher(html);
+                while (embedded.find()) addGoogleResult(result, embedded.group());
+                return result;
+            } catch (Exception e) {
+                lastError = e;
+                if (attempt == 3 || (e instanceof Exception && e.getMessage() != null
+                        && e.getMessage().startsWith("Google Lens HTTP ")
+                        && !e.getMessage().contains("408") && !e.getMessage().contains("429")
+                        && !e.getMessage().matches(".*HTTP 5[0-9][0-9].*"))) {
+                    break;
+                }
+                runOnUiThread(() -> status.setText("الاتصال بطيء أو انقطع. سنعيد رفع الصورة تلقائيًا..."));
+                try {
+                    Thread.sleep(1500L * attempt);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new Exception("تم إيقاف البحث");
+                }
+            } finally {
+                if (c != null) c.disconnect();
             }
         }
-        InputStream stream = code >= 400 ? c.getErrorStream() : c.getInputStream();
-        String html = readAll(stream);
-        String resultUrl = c.getURL().toString();
-        c.disconnect();
-        if (code >= 400) throw new Exception("Google Lens HTTP " + code);
-
-        // Keep the final Google Lens URL and let its own page render all result types.
-        SearchResult result = new SearchResult();
-        result.resultsPage = resultUrl;
-        result.responseHtml = html;
-        if (html.isEmpty()) throw new Exception("Google Lens أعاد صفحة فارغة");
-
-        // Lens may embed destination URLs in page data rather than anchors.
-        Matcher embedded = Pattern.compile("(?i)https?[^\\s\\\"'<>]*aliexpress\\.com[^\\s\\\"'<>]*").matcher(html);
-        while (embedded.find()) addGoogleResult(result, embedded.group());
-        return result;
+        throw new Exception("تعذر رفع الصورة بعد 3 محاولات. تحقق من الاتصال ثم أعد المحاولة. السبب: "
+                + safeMessage(lastError instanceof Exception ? (Exception) lastError : new Exception("Network error")));
     }
 
     private void addGoogleResult(SearchResult result, String raw) {
