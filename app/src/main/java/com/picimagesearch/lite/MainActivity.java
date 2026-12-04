@@ -180,12 +180,10 @@ public class MainActivity extends Activity {
                 pollLensDom();
             }
         });
-        LinearLayout host = new LinearLayout(this);
-        host.setOrientation(LinearLayout.VERTICAL);
-        host.addView(mainView, new LinearLayout.LayoutParams(-1, -1));
-        host.addView(backgroundLensView, new LinearLayout.LayoutParams(1, 1));
-        mainView = host;
-        setContentView(host);
+        if (mainView instanceof LinearLayout) {
+            ((LinearLayout) mainView).addView(backgroundLensView,
+                    new LinearLayout.LayoutParams(1, 1));
+        }
         backgroundLensView.loadUrl(resultUrl);
     }
 
