@@ -4,6 +4,8 @@ import android.app.Activity;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
@@ -15,6 +17,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.webkit.WebChromeClient;
 import android.webkit.ValueCallback;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.CookieManager;
 import android.graphics.Typeface;
@@ -38,6 +41,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.json.JSONArray;
 
 public class MainActivity extends Activity {
     private static final int PICK_IMAGE = 41;
@@ -114,38 +118,110 @@ public class MainActivity extends Activity {
         }
     }
 
+    private WebView backgroundLensView;
+    private final Handler uiHandler = new Handler(Looper.getMainLooper());
+    private int lensPollCount = 0;
+    private final Set<String> collectedLensLinks = new LinkedHashSet<>();
+
     private void search(Uri image) {
         selectedImage = image;
-        if (!launchGoogleLensDirect(image)) {
-            showLensBrowser();
+        choose.setEnabled(false);
+        progress.setVisibility(View.VISIBLE);
+        status.setText("جارٍ إرسال الصورة والبحث عن منتجات AliExpress...");
+        worker.execute(() -> {
+            try {
+                SearchResult result = googleLensSearch(image);
+                runOnUiThread(() -> loadLensResultsInBackground(result.resultsPage));
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    progress.setVisibility(View.GONE);
+                    choose.setEnabled(true);
+                    status.setText("تعذر إكمال البحث: " + safeMessage(e));
+                });
+            }
+        });
+    }
+
+    private final class LensBridge {
+        @JavascriptInterface
+        public void onLinks(String json) {
+            runOnUiThread(() -> {
+                try {
+                    JSONArray array = new JSONArray(json);
+                    for (int i = 0; i < array.length(); i++) {
+                        String value = array.optString(i, "");
+                        SearchResult parsed = new SearchResult();
+                        addGoogleResult(parsed, value);
+                        collectedLensLinks.addAll(parsed.aliexpressUrls);
+                    }
+                    if (!collectedLensLinks.isEmpty()) finishLensResults();
+                } catch (Exception ignored) { }
+            });
         }
     }
 
-    // Launch Google Lens directly with the selected content:// image URI.
-    // This follows Chromium's public Lens intent contract and avoids the
-    // manual "Upload image" step on the Lens website.
-    private boolean launchGoogleLensDirect(Uri image) {
-        try {
-            final String googleAppPackage = "com.google.android.googlequicksearchbox";
-            grantUriPermission(googleAppPackage, image, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+    // Render Google's result page in a tiny, invisible WebView and extract
+    // destination links. The user sees only our native results screen.
+    private void loadLensResultsInBackground(String resultUrl) {
+        collectedLensLinks.clear();
+        lensPollCount = 0;
+        if (backgroundLensView != null) {
+            backgroundLensView.stopLoading();
+            backgroundLensView.destroy();
+        }
+        backgroundLensView = new WebView(this);
+        backgroundLensView.getSettings().setJavaScriptEnabled(true);
+        backgroundLensView.getSettings().setDomStorageEnabled(true);
+        backgroundLensView.getSettings().setUserAgentString(
+                "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36");
+        backgroundLensView.addJavascriptInterface(new LensBridge(), "LensResults");
+        backgroundLensView.setWebViewClient(new WebViewClient() {
+            @Override public void onPageFinished(WebView view, String url) {
+                pollLensDom();
+            }
+        });
+        LinearLayout host = new LinearLayout(this);
+        host.setOrientation(LinearLayout.VERTICAL);
+        host.addView(mainView, new LinearLayout.LayoutParams(-1, -1));
+        host.addView(backgroundLensView, new LinearLayout.LayoutParams(1, 1));
+        mainView = host;
+        setContentView(host);
+        backgroundLensView.loadUrl(resultUrl);
+    }
 
-            Uri lensUri = Uri.parse("googleapp://lens").buildUpon()
-                    .appendQueryParameter("LensBitmapUriKey", image.toString())
-                    .appendQueryParameter("AccountNameUriKey", "")
-                    .appendQueryParameter("IncognitoUriKey", "false")
-                    .appendQueryParameter("ActivityLaunchTimestampNanos",
-                            Long.toString(android.os.SystemClock.elapsedRealtimeNanos()))
-                    .build();
+    private void pollLensDom() {
+        if (backgroundLensView == null || lensPollCount >= 18) {
+            if (collectedLensLinks.isEmpty()) finishLensResults();
+            return;
+        }
+        lensPollCount++;
+        String script = "(function(){var a=[...document.querySelectorAll('a[href]')].map(x=>x.href);" +
+                "if(window.LensResults)window.LensResults.onLinks(JSON.stringify(a));" +
+                "return a.length;})()";
+        backgroundLensView.evaluateJavascript(script, value -> {
+            if (collectedLensLinks.isEmpty() && lensPollCount < 18) {
+                uiHandler.postDelayed(this::pollLensDom, 1200);
+            } else if (!collectedLensLinks.isEmpty()) {
+                finishLensResults();
+            } else {
+                finishLensResults();
+            }
+        });
+    }
 
-            Intent intent = new Intent(Intent.ACTION_VIEW, lensUri);
-            intent.setPackage(googleAppPackage);
-            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            startActivity(intent);
-            status.setText("تم إرسال الصورة مباشرة إلى Google Lens.");
-            return true;
-        } catch (Exception e) {
-            status.setText("تعذر فتح Lens مباشرة، سيتم استخدام صفحة الويب.");
-            return false;
+    private void finishLensResults() {
+        if (backgroundLensView != null) {
+            backgroundLensView.stopLoading();
+            backgroundLensView.destroy();
+            backgroundLensView = null;
+        }
+        progress.setVisibility(View.GONE);
+        choose.setEnabled(true);
+        ArrayList<String> urls = new ArrayList<>(collectedLensLinks);
+        if (urls.isEmpty()) {
+            status.setText("انتهى البحث، لكن Google Lens لم يُرجع روابط منتجات AliExpress قابلة للاستخراج. جرّب صورة أخرى.");
+        } else {
+            showProductLinks(urls);
         }
     }
 
