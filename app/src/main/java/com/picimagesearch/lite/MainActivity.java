@@ -19,6 +19,7 @@ import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.net.URI;
 import java.net.URLEncoder;
 import java.util.LinkedHashSet;
 import java.util.Set;
@@ -198,9 +199,11 @@ public class MainActivity extends Activity {
     }
 
     private static boolean isAliExpress(String u) {
-        String s = u.toLowerCase();
-        return s.contains("://aliexpress.com/") || s.contains("://www.aliexpress.com/")
-                || s.contains("://m.aliexpress.com/") || s.contains("://star.aliexpress.com/");
+        try {
+            String host = new URI(u).getHost();
+            return host != null && (host.equalsIgnoreCase("aliexpress.com")
+                    || host.toLowerCase().endsWith(".aliexpress.com"));
+        } catch (Exception ignored) { return false; }
     }
 
     private static String cleanUrl(String u) {
