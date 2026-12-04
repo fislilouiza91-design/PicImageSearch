@@ -35,6 +35,7 @@ import java.net.URI;
 import java.net.URLEncoder;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
@@ -166,7 +167,6 @@ public class MainActivity extends Activity {
     // Show Google's actual result page inside the app so the user can inspect
     // every visual result while we collect product links in parallel.
     private void loadLensResultsInBackground(String resultUrl) {
-        collectedLensLinks.clear();
         lensPollCount = 0;
         if (backgroundLensView != null) {
             backgroundLensView.stopLoading();
@@ -272,6 +272,11 @@ public class MainActivity extends Activity {
         String boundary = "----PicImageSearchLensBoundary7MA4YWxk";
         byte[] imageBytes = makeUploadImage(image);
         HttpURLConnection c = (HttpURLConnection) new URL("https://lens.google.com/v3/upload").openConnection();
+        CookieManager googleCookies = CookieManager.getInstance();
+        String existingCookies = googleCookies.getCookie("https://lens.google.com");
+        if (existingCookies != null && !existingCookies.isEmpty()) {
+            c.setRequestProperty("Cookie", existingCookies);
+        }
         c.setRequestMethod("POST");
         c.setConnectTimeout(30000);
         c.setReadTimeout(45000);
@@ -293,6 +298,19 @@ public class MainActivity extends Activity {
             out.flush();
         }
         int code = c.getResponseCode();
+        // Transfer Google's upload-session cookies to the WebView rendering the results.
+        Map<String, List<String>> responseHeaders = c.getHeaderFields();
+        if (responseHeaders != null) {
+            List<String> setCookies = responseHeaders.get("Set-Cookie");
+            if (setCookies != null) {
+                for (String cookie : setCookies) {
+                    if (cookie != null && !cookie.isEmpty()) {
+                        googleCookies.setCookie("https://lens.google.com", cookie.split(";", 2)[0]);
+                    }
+                }
+                googleCookies.flush();
+            }
+        }
         InputStream stream = code >= 400 ? c.getErrorStream() : c.getInputStream();
         String html = readAll(stream);
         String resultUrl = c.getURL().toString();
