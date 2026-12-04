@@ -194,7 +194,7 @@ public class MainActivity extends Activity {
             String finalUrl = c.getURL().toString();
             c.disconnect();
             return code >= 200 && code < 400 && isAliExpress(finalUrl)
-                    && (finalUrl.contains("/item/") || finalUrl.matches(".*\\bi\\.\d+\\.html.*"));
+                    && (finalUrl.contains("/item/") || finalUrl.matches(".*/i/\\d+\\.html.*"));
         } catch (Exception ignored) { return false; }
     }
 
