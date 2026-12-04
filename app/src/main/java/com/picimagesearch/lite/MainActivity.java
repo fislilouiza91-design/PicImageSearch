@@ -150,6 +150,7 @@ public class MainActivity extends Activity {
     private WebView lensSessionWebView;
     private Uri pendingSearchImage;
     private boolean lensSessionReady = false;
+    private boolean lensWarmupInProgress = false;
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
     private int lensPollCount = 0;
     private int stableBottomPolls = 0;
@@ -167,9 +168,15 @@ public class MainActivity extends Activity {
         } else {
             pendingSearchImage = image;
             status.setText("جارٍ تهيئة جلسة Google Lens وحفظ ملفات الارتباط قبل الرفع...");
-            if (lensSessionWebView != null) {
+            if (lensSessionWebView != null && !lensWarmupInProgress) {
+                lensWarmupInProgress = true;
                 lensSessionWebView.loadUrl("https://lens.google.com/");
-            } else {
+                uiHandler.postDelayed(() -> {
+                    if (pendingSearchImage != null && !lensSessionReady) {
+                        failLensSessionWarmup("انتهت مهلة تهيئة جلسة Google Lens. تحقق من الاتصال ثم أعد البحث.");
+                    }
+                }, 30000);
+            } else if (lensSessionWebView == null) {
                 pendingSearchImage = null;
                 choose.setEnabled(true);
                 progress.setVisibility(View.GONE);
@@ -179,7 +186,8 @@ public class MainActivity extends Activity {
     }
 
     private void completeLensSessionWarmup() {
-        if (pendingSearchImage == null) return;
+        if (pendingSearchImage == null || lensSessionReady) return;
+        lensWarmupInProgress = false;
         CookieManager.getInstance().flush();
         // Save the one-time initialization only after Lens has loaded and cookies are flushed.
         getSharedPreferences("lens_session", MODE_PRIVATE).edit()
@@ -188,6 +196,13 @@ public class MainActivity extends Activity {
         Uri image = pendingSearchImage;
         pendingSearchImage = null;
         startLensUpload(image);
+    }
+
+    private void failLensSessionWarmup(String message) {
+        if (pendingSearchImage == null || lensSessionReady) return;
+        pendingSearchImage = null;
+        lensWarmupInProgress = false;
+        showUploadFailure(message);
     }
 
     private void showUploadFailure(String message) {
