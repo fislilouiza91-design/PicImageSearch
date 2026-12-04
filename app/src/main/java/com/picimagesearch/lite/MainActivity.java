@@ -149,6 +149,7 @@ public class MainActivity extends Activity {
     private WebView backgroundLensView;
     private WebView lensSessionWebView;
     private Uri pendingSearchImage;
+    private boolean pendingSearchRetry = false;
     private boolean lensSessionReady = false;
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
     private int lensPollCount = 0;
@@ -166,6 +167,7 @@ public class MainActivity extends Activity {
             startLensUpload(image);
         } else {
             pendingSearchImage = image;
+            pendingSearchRetry = false;
             status.setText("جارٍ تهيئة جلسة Google Lens وحفظ ملفات الارتباط قبل الرفع...");
             if (lensSessionWebView != null) {
                 // Bound the one-time warm-up. Even if Google's page never
@@ -189,11 +191,38 @@ public class MainActivity extends Activity {
                 .putBoolean("initialized_after_install", true).commit();
         lensSessionReady = true;
         Uri image = pendingSearchImage;
+        boolean retryAfterRefresh = pendingSearchRetry;
         pendingSearchImage = null;
-        startLensUpload(image);
+        pendingSearchRetry = false;
+        startLensUpload(image, retryAfterRefresh);
+    }
+
+    private void refreshLensSessionAndRetry(Uri image) {
+        if (lensSessionWebView == null) {
+            showUploadFailure("تعذرت إعادة تهيئة جلسة Google Lens.");
+            return;
+        }
+        lensSessionReady = false;
+        pendingSearchImage = image;
+        pendingSearchRetry = true;
+        status.setText("رفض Google الجلسة السابقة. جارٍ تحديث ملفات الارتباط والمحاولة مجددًا...");
+        uiHandler.postDelayed(() -> {
+            if (pendingSearchImage == image) completeLensSessionWarmup();
+        }, 8000);
+        lensSessionWebView.loadUrl("https://lens.google.com/");
+    }
+
+    private void showUploadFailure(String message) {
+        progress.setVisibility(View.GONE);
+        choose.setEnabled(true);
+        status.setText(message);
     }
 
     private void startLensUpload(Uri image) {
+        startLensUpload(image, false);
+    }
+
+    private void startLensUpload(Uri image, boolean sessionAlreadyRefreshed) {
         CookieManager.getInstance().flush();
         status.setText("تم تجهيز جلسة Google Lens. جارٍ رفع الصورة...");
         worker.execute(() -> {
@@ -202,11 +231,12 @@ public class MainActivity extends Activity {
                 collectedLensLinks.addAll(result.aliexpressUrls);
                 runOnUiThread(() -> loadLensResultsInBackground(result.resultsPage));
             } catch (Exception e) {
-                runOnUiThread(() -> {
-                    progress.setVisibility(View.GONE);
-                    choose.setEnabled(true);
-                    status.setText("تعذر إكمال البحث: " + safeMessage(e));
-                });
+                String error = safeMessage(e);
+                if (!sessionAlreadyRefreshed && error.contains("صفحة تحقق أو تسجيل دخول")) {
+                    runOnUiThread(() -> refreshLensSessionAndRetry(image));
+                } else {
+                    runOnUiThread(() -> showUploadFailure("تعذر إكمال البحث: " + error));
+                }
             }
         });
     }
