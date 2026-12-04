@@ -127,7 +127,7 @@ public class MainActivity extends Activity {
                 }
             }
         });
-        lensSessionWebView.loadUrl("https://lens.google.com/upload?hl=en");
+        // Session initialization is deferred until the user selects an image.
     }
 
     private void pickImage() {
