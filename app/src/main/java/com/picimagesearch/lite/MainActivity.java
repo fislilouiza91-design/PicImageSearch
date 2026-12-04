@@ -2,6 +2,7 @@ package com.picimagesearch.lite;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -123,6 +124,10 @@ public class MainActivity extends Activity {
                 }
             }
         });
+        // Reuse the first successful Lens cookie initialization after app restarts.
+        SharedPreferences lensPrefs = getSharedPreferences("lens_session", MODE_PRIVATE);
+        lensSessionReady = lensPrefs.getBoolean("initialized_after_install", false);
+
         // Session initialization is deferred until the user selects an image.
     }
 
@@ -163,9 +168,6 @@ public class MainActivity extends Activity {
             pendingSearchImage = image;
             status.setText("جارٍ تهيئة جلسة Google Lens وحفظ ملفات الارتباط قبل الرفع...");
             if (lensSessionWebView != null) {
-                // Bound the one-time warm-up. Even if Google's page never
-                // fires onPageFinished, proceed with the upload after 8 seconds.
-                uiHandler.postDelayed(this::completeLensSessionWarmup, 8000);
                 lensSessionWebView.loadUrl("https://lens.google.com/");
             } else {
                 pendingSearchImage = null;
@@ -179,6 +181,9 @@ public class MainActivity extends Activity {
     private void completeLensSessionWarmup() {
         if (pendingSearchImage == null) return;
         CookieManager.getInstance().flush();
+        // Save the one-time initialization only after Lens has loaded and cookies are flushed.
+        getSharedPreferences("lens_session", MODE_PRIVATE).edit()
+                .putBoolean("initialized_after_install", true).commit();
         lensSessionReady = true;
         Uri image = pendingSearchImage;
         pendingSearchImage = null;
