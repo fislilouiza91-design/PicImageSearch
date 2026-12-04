@@ -62,7 +62,7 @@ public class MainActivity extends Activity {
         root.addView(title);
 
         TextView intro = new TextView(this);
-        intro.setText("ابحث بصورة على الإنترنت، ثم جرّب روابط المنتجات الموجودة على AliExpress.");
+        intro.setText("ابحث بالصورة باستخدام Google Lens، واعرض روابط منتجات AliExpress فقط.");
         intro.setTextSize(16);
         intro.setTextColor(0xFF465064);
         intro.setGravity(Gravity.CENTER);
@@ -113,10 +113,10 @@ public class MainActivity extends Activity {
     private void search(Uri image) {
         choose.setEnabled(false);
         progress.setVisibility(View.VISIBLE);
-        status.setText("جارٍ رفع الصورة إلى محرك البحث...");
+        status.setText("جارٍ رفع الصورة إلى Google Lens...");
         worker.execute(() -> {
             try {
-                SearchResult result = yandexSearch(image);
+                SearchResult result = googleLensSearch(image);
                 List<String> products = new ArrayList<>();
                 for (String candidate : result.aliexpressUrls) {
                     if (isProductUrl(candidate) && isProductReachable(candidate)
@@ -144,21 +144,23 @@ public class MainActivity extends Activity {
         Set<String> aliexpressUrls = new LinkedHashSet<>();
     }
 
-    private SearchResult yandexSearch(Uri image) throws Exception {
-        String boundary = "----PicImageSearchBoundary7MA4YWxk";
-        HttpURLConnection c = (HttpURLConnection) new URL("https://yandex.com/images/search?rpt=imageview&cbir_page=sites").openConnection();
+    // Upload the local image to Google Lens and request the product-results view (udm=37).
+    private SearchResult googleLensSearch(Uri image) throws Exception {
+        String boundary = "----PicImageSearchLensBoundary7MA4YWxk";
+        byte[] imageBytes = makeUploadImage(image);
+        HttpURLConnection c = (HttpURLConnection) new URL("https://lens.google.com/v3/upload").openConnection();
         c.setRequestMethod("POST");
-        c.setConnectTimeout(25000);
-        c.setReadTimeout(35000);
+        c.setConnectTimeout(30000);
+        c.setReadTimeout(45000);
         c.setInstanceFollowRedirects(true);
         c.setDoOutput(true);
-        c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/125.0 Mobile Safari/537.36");
-        c.setRequestProperty("Accept", "text/html,application/xhtml+xml");
+        c.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36");
+        c.setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
+        c.setRequestProperty("Origin", "https://lens.google.com");
+        c.setRequestProperty("Referer", "https://lens.google.com/");
         c.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
-        byte[] imageBytes = makeUploadImage(image);
         ByteArrayOutputStream body = new ByteArrayOutputStream();
-        write(body, "--" + boundary + "\r\nContent-Disposition: form-data; name=\"prg\"\r\n\r\n1\r\n");
-        write(body, "--" + boundary + "\r\nContent-Disposition: form-data; name=\"upfile\"; filename=\"search.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n");
+        write(body, "--" + boundary + "\r\nContent-Disposition: form-data; name=\"encoded_image\"; filename=\"image.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n");
         body.write(imageBytes);
         write(body, "\r\n--" + boundary + "--\r\n");
         byte[] requestBody = body.toByteArray();
@@ -170,22 +172,66 @@ public class MainActivity extends Activity {
         int code = c.getResponseCode();
         InputStream stream = code >= 400 ? c.getErrorStream() : c.getInputStream();
         String html = readAll(stream);
-        SearchResult result = new SearchResult();
-        result.resultsPage = c.getURL().toString();
-        Matcher m = Pattern.compile("https?://[^\\\"'<>\\s]+", Pattern.CASE_INSENSITIVE).matcher(html);
-        while (m.find()) {
-            String u = decode(m.group());
-            if (isAliExpress(u) && isProductUrl(u)) result.aliexpressUrls.add(cleanUrl(u));
-        }
-        Matcher href = Pattern.compile("href=[\\\"']([^\\\"']+)[\\\"']", Pattern.CASE_INSENSITIVE).matcher(html);
-        while (href.find()) {
-            String u = decode(href.group(1));
-            if (u.startsWith("//")) u = "https:" + u;
-            if (u.startsWith("http") && isAliExpress(u) && isProductUrl(u)) result.aliexpressUrls.add(cleanUrl(u));
-        }
+        String resultUrl = c.getURL().toString();
         c.disconnect();
-        if (code >= 400 && html.isEmpty()) throw new Exception("Yandex HTTP " + code);
+        if (code >= 400) throw new Exception("Google Lens HTTP " + code);
+
+        // PicImageSearch selects the dedicated Products tab through the udm=37 link.
+        Matcher productsTab = Pattern.compile("href=[\\\"']([^\\\"']*udm=37[^\\\"']*)[\\\"']", Pattern.CASE_INSENSITIVE).matcher(html);
+        if (productsTab.find()) {
+            String tab = decode(productsTab.group(1)).replace("&amp;", "&");
+            if (tab.startsWith("/")) tab = "https://www.google.com" + tab;
+            else if (tab.startsWith("//")) tab = "https:" + tab;
+            if (tab.startsWith("https://www.google.com/") || tab.startsWith("https://lens.google.com/")) {
+                HttpURLConnection p = (HttpURLConnection) new URL(tab).openConnection();
+                p.setConnectTimeout(25000);
+                p.setReadTimeout(35000);
+                p.setInstanceFollowRedirects(true);
+                p.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36");
+                p.setRequestProperty("Referer", "https://lens.google.com/");
+                int pc = p.getResponseCode();
+                InputStream ps = pc >= 400 ? p.getErrorStream() : p.getInputStream();
+                String productHtml = readAll(ps);
+                if (pc < 400 && !productHtml.isEmpty()) {
+                    html = productHtml;
+                    resultUrl = p.getURL().toString();
+                }
+                p.disconnect();
+            }
+        }
+
+        SearchResult result = new SearchResult();
+        result.resultsPage = resultUrl;
+        Matcher urls = Pattern.compile("https?://[^\\\"'<>\\s]+", Pattern.CASE_INSENSITIVE).matcher(html);
+        while (urls.find()) addGoogleResult(result, urls.group());
+        Matcher hrefs = Pattern.compile("href=[\\\"']([^\\\"']+)[\\\"']", Pattern.CASE_INSENSITIVE).matcher(html);
+        while (hrefs.find()) addGoogleResult(result, hrefs.group(1));
+        if (html.isEmpty()) throw new Exception("Google Lens أعاد صفحة فارغة");
         return result;
+    }
+
+    private void addGoogleResult(SearchResult result, String raw) {
+        String u = decode(raw).replace("&amp;", "&").replace("\\/", "/");
+        try {
+            // Unwrap Google redirect links where the destination is stored in q or url.
+            if (u.startsWith("/")) u = "https://www.google.com" + u;
+            URI parsed = new URI(u);
+            String host = parsed.getHost();
+            if (host != null && (host.equalsIgnoreCase("google.com") || host.toLowerCase().endsWith(".google.com"))) {
+                String query = parsed.getRawQuery();
+                if (query != null) {
+                    for (String part : query.split("&")) {
+                        int eq = part.indexOf('=');
+                        if (eq > 0 && (part.substring(0, eq).equals("q") || part.substring(0, eq).equals("url"))) {
+                            u = java.net.URLDecoder.decode(part.substring(eq + 1), "UTF-8");
+                            break;
+                        }
+                    }
+                }
+            }
+            u = cleanUrl(u);
+            if (isAliExpress(u) && isProductUrl(u)) result.aliexpressUrls.add(u);
+        } catch (Exception ignored) { }
     }
 
     // Resize and recompress uploads so large camera photos do not trigger HTTP 413.
