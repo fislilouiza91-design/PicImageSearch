@@ -131,7 +131,11 @@ public class MainActivity extends Activity {
         worker.execute(() -> {
             try {
                 SearchResult result = googleLensSearch(image);
-                runOnUiThread(() -> loadLensResultsInBackground(result.resultsPage));
+                collectedLensLinks.addAll(result.aliexpressUrls);
+                runOnUiThread(() -> {
+                    if (!collectedLensLinks.isEmpty()) finishLensResults();
+                    else loadLensResultsInBackground(result.resultsPage);
+                });
             } catch (Exception e) {
                 runOnUiThread(() -> {
                     progress.setVisibility(View.GONE);
@@ -225,6 +229,7 @@ public class MainActivity extends Activity {
 
     private static class SearchResult {
         String resultsPage;
+        String responseHtml;
         Set<String> aliexpressUrls = new LinkedHashSet<>();
     }
 
@@ -263,7 +268,12 @@ public class MainActivity extends Activity {
         // Keep the final Google Lens URL and let its own page render all result types.
         SearchResult result = new SearchResult();
         result.resultsPage = resultUrl;
+        result.responseHtml = html;
         if (html.isEmpty()) throw new Exception("Google Lens أعاد صفحة فارغة");
+
+        // Lens may embed destination URLs in page data rather than anchors.
+        Matcher embedded = Pattern.compile("(?i)https?[^\\s\\\"'<>]*aliexpress\\.com[^\\s\\\"'<>]*").matcher(html);
+        while (embedded.find()) addGoogleResult(result, embedded.group());
         return result;
     }
 
