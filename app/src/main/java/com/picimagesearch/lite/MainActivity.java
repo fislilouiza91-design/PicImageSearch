@@ -311,7 +311,8 @@ public class MainActivity extends Activity {
         if (urls.isEmpty()) {
             status.setText("انتهى البحث، لكن Google Lens لم يُرجع روابط منتجات AliExpress قابلة للاستخراج. جرّب صورة أخرى.");
         } else {
-            showProductLinks(urls);
+            status.setText("تم العثور على " + urls.size() + " رابط منتج. جارٍ تجربة الروابط بالترتيب...");
+            openProductCandidates(urls, 0);
         }
     }
 
@@ -664,41 +665,100 @@ public class MainActivity extends Activity {
     private static String safeMessage(Exception e) {
         String m = e.getMessage(); return m == null ? e.getClass().getSimpleName() : m;
     }
-    // Keep product pages inside the app instead of launching an external browser.
-    private void open(String url) {
-        try {
-            LinearLayout page = new LinearLayout(this);
-            page.setOrientation(LinearLayout.VERTICAL);
-            page.setBackgroundColor(0xFFFFFFFF);
-
-            Button back = new Button(this);
-            back.setText("رجوع إلى البحث");
-            page.addView(back, new LinearLayout.LayoutParams(-1, -2));
-
-            productWebView = new WebView(this);
-            productWebView.getSettings().setJavaScriptEnabled(true);
-            productWebView.getSettings().setDomStorageEnabled(true);
-            productWebView.getSettings().setLoadWithOverviewMode(true);
-            productWebView.getSettings().setUseWideViewPort(true);
-            productWebView.setWebViewClient(new WebViewClient());
-            productWebView.setWebChromeClient(new WebChromeClient());
-            page.addView(productWebView, new LinearLayout.LayoutParams(-1, 0, 1));
-
-            back.setOnClickListener(v -> {
-                if (productWebView != null) {
-                    productWebView.stopLoading();
-                    productWebView.destroy();
-                    productWebView = null;
-                }
-                setContentView(mainView);
-            });
-
-            setContentView(page);
-            productWebView.loadUrl(url);
-        } catch (Exception e) {
-            status.setText("تعذّر فتح صفحة المنتج داخل التطبيق: " + safeMessage(e));
-            setContentView(mainView);
+    // Try AliExpress product URLs in Lens order. Failed navigation, HTTP errors,
+    // captcha/login redirects, and non-product destinations advance to the next URL.
+    private void openProductCandidates(List<String> urls, int index) {
+        if (index >= urls.size()) {
+            showProductLinks(urls);
+            return;
         }
+        final int attempt = index;
+        final String candidate = urls.get(index);
+        final boolean[] handled = {false};
+
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setBackgroundColor(0xFFFFFFFF);
+
+        Button back = new Button(this);
+        back.setText("رجوع إلى البحث");
+        page.addView(back, new LinearLayout.LayoutParams(-1, -2));
+
+        TextView message = new TextView(this);
+        message.setText("تجربة رابط المنتج " + (index + 1) + " من " + urls.size() + "...");
+        message.setTextSize(14);
+        message.setPadding(12, 8, 12, 8);
+        message.setTextColor(0xFF263247);
+        page.addView(message, new LinearLayout.LayoutParams(-1, -2));
+
+        productWebView = new WebView(this);
+        productWebView.getSettings().setJavaScriptEnabled(true);
+        productWebView.getSettings().setDomStorageEnabled(true);
+        productWebView.getSettings().setLoadWithOverviewMode(true);
+        productWebView.getSettings().setUseWideViewPort(true);
+        productWebView.setWebChromeClient(new WebChromeClient());
+
+        Runnable failAndContinue = () -> {
+            if (handled[0]) return;
+            handled[0] = true;
+            if (productWebView != null) {
+                productWebView.stopLoading();
+                productWebView.destroy();
+                productWebView = null;
+            }
+            message.setText("تعذر فتح الرابط " + (attempt + 1) + ". جارٍ تجربة الرابط التالي...");
+            uiHandler.postDelayed(() -> openProductCandidates(urls, attempt + 1), 700);
+        };
+
+        productWebView.setWebViewClient(new WebViewClient() {
+            @Override public void onReceivedError(WebView view, android.webkit.WebResourceRequest request,
+                    android.webkit.WebResourceError error) {
+                if (request.isForMainFrame()) failAndContinue.run();
+            }
+
+            @Override public void onReceivedHttpError(WebView view, android.webkit.WebResourceRequest request,
+                    android.webkit.WebResourceResponse response) {
+                if (request.isForMainFrame() && response.getStatusCode() >= 400) {
+                    failAndContinue.run();
+                }
+            }
+
+            @Override public void onPageFinished(WebView view, String loadedUrl) {
+                if (handled[0]) return;
+                String finalUrl = view.getUrl();
+                if (finalUrl != null && isProductUrl(finalUrl)) {
+                    handled[0] = true;
+                    message.setText("تم فتح صفحة المنتج بنجاح (" + (attempt + 1) + " من " + urls.size() + ").");
+                } else {
+                    failAndContinue.run();
+                }
+            }
+        });
+
+        page.addView(productWebView, new LinearLayout.LayoutParams(-1, 0, 1));
+        back.setOnClickListener(v -> {
+            if (productWebView != null) {
+                productWebView.stopLoading();
+                productWebView.destroy();
+                productWebView = null;
+            }
+            setContentView(mainView);
+        });
+        setContentView(page);
+
+        uiHandler.postDelayed(failAndContinue, 25000);
+        try {
+            productWebView.loadUrl(candidate);
+        } catch (Exception e) {
+            failAndContinue.run();
+        }
+    }
+
+    // Manual retry from the result list remains available.
+    private void open(String url) {
+        ArrayList<String> one = new ArrayList<>();
+        one.add(url);
+        openProductCandidates(one, 0);
     }
 
     @Override public void onBackPressed() {
