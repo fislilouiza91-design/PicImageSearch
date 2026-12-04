@@ -521,29 +521,62 @@ public class MainActivity extends Activity {
     }
 
     private void addGoogleResult(SearchResult result, String raw) {
-        String u = decode(raw).replace("&amp;", "&").replace("\\/", "/");
-        try {
-            // Unwrap Google redirect links where the destination is stored in q or url.
-            if (u.startsWith("/")) u = "https://www.google.com" + u;
-            URI parsed = new URI(u);
-            String host = parsed.getHost();
-            if (host != null && (host.equalsIgnoreCase("google.com") || host.toLowerCase().endsWith(".google.com"))) {
+        if (raw == null || raw.isEmpty()) return;
+
+        // Lens can return JSON-escaped, percent-encoded or Google-wrapped URLs.
+        LinkedHashSet<String> candidates = new LinkedHashSet<>();
+        String value = decode(raw).replace("\\/", "/").replace("\\u0026", "&");
+        candidates.add(value);
+        String decoded = value;
+        for (int i = 0; i < 3; i++) {
+            try {
+                String next = java.net.URLDecoder.decode(decoded, "UTF-8");
+                if (next.equals(decoded)) break;
+                decoded = next;
+                candidates.add(decoded);
+            } catch (Exception ignored) { break; }
+        }
+
+        Pattern direct = Pattern.compile("(?i)https?://[^\\s\\\"'<>\\\\]*aliexpress\\.com[^\\s\\\"'<>\\\\]*");
+        for (String candidate : new ArrayList<>(candidates)) {
+            Matcher matcher = direct.matcher(candidate.replace("\\/", "/").replace("&amp;", "&"));
+            while (matcher.find()) candidates.add(matcher.group());
+        }
+
+        for (String candidate : candidates) {
+            String u = cleanUrl(candidate.trim()).replace("\\/", "/");
+            try {
+                if (u.startsWith("/")) u = "https://www.google.com" + u;
+                URI parsed = new URI(u);
+                String host = parsed.getHost();
+
+                if (isAliExpress(u) && isProductUrl(u)) {
+                    result.aliexpressUrls.add(u);
+                    continue;
+                }
+
+                // Unwrap Google redirect destinations such as url, q and imgrefurl.
                 String query = parsed.getRawQuery();
-                if (query != null) {
+                if (query != null && (host == null || host.toLowerCase(java.util.Locale.US).contains("google."))) {
                     for (String part : query.split("&")) {
                         int eq = part.indexOf('=');
-                        if (eq > 0 && (part.substring(0, eq).equals("q") || part.substring(0, eq).equals("url"))) {
-                            u = java.net.URLDecoder.decode(part.substring(eq + 1), "UTF-8");
-                            break;
+                        if (eq <= 0) continue;
+                        String key = part.substring(0, eq).toLowerCase(java.util.Locale.US);
+                        if (key.equals("q") || key.equals("url") || key.equals("imgrefurl")
+                                || key.equals("adurl") || key.equals("target") || key.equals("redirect")
+                                || key.equals("redirect_url") || key.equals("href")) {
+                            String destination = java.net.URLDecoder.decode(part.substring(eq + 1), "UTF-8");
+                            if (destination.toLowerCase(java.util.Locale.US).contains("aliexpress")) {
+                                addGoogleResult(result, destination);
+                            }
                         }
                     }
                 }
+            } catch (Exception ignored) {
+                // Keep checking the other URL representations returned by Lens.
             }
-            u = cleanUrl(u);
-            if (isAliExpress(u) && isProductUrl(u)) result.aliexpressUrls.add(u);
-        } catch (Exception ignored) { }
+        }
     }
-
     // Resize and recompress uploads so large camera photos do not trigger HTTP 413.
     private byte[] makeUploadImage(Uri image) throws Exception {
         BitmapFactory.Options bounds = new BitmapFactory.Options();
@@ -586,8 +619,9 @@ public class MainActivity extends Activity {
             String host = uri.getHost();
             String path = uri.getPath();
             return host != null && (host.equalsIgnoreCase("aliexpress.com")
-                    || host.toLowerCase().endsWith(".aliexpress.com"))
-                    && path != null && (path.contains("/item/") || path.matches(".*/i/[0-9]+[.]html"));
+                    || host.toLowerCase(java.util.Locale.US).endsWith(".aliexpress.com"))
+                    && path != null && (path.matches("(?i).*/item/[0-9]+(?:[.]html)?/?")
+                    || path.matches("(?i).*/i/[0-9]+[.]html/?"));
         } catch (Exception ignored) { return false; }
     }
 
