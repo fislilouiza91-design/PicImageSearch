@@ -2,7 +2,6 @@ package com.picimagesearch.lite;
 
 import android.app.Activity;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -124,10 +123,8 @@ public class MainActivity extends Activity {
                 }
             }
         });
-        // Reuse the first successful Lens cookie initialization after app restarts.
-        SharedPreferences lensPrefs = getSharedPreferences("lens_session", MODE_PRIVATE);
-        lensSessionReady = lensPrefs.getBoolean("initialized_after_install", false);
-
+        // A fresh Lens session is created for every image search.
+        lensSessionReady = false;
         // Session initialization is deferred until the user selects an image.
     }
 
@@ -163,37 +160,48 @@ public class MainActivity extends Activity {
         choose.setEnabled(false);
         progress.setVisibility(View.VISIBLE);
         collectedLensLinks.clear();
-        if (lensSessionReady) {
-            startLensUpload(image);
-        } else {
-            pendingSearchImage = image;
-            status.setText("جارٍ تهيئة جلسة Google Lens وحفظ ملفات الارتباط قبل الرفع...");
-            if (lensSessionWebView != null && !lensWarmupInProgress) {
-                lensWarmupInProgress = true;
-                lensSessionWebView.loadUrl("https://lens.google.com/");
-                // Give Google Lens up to five seconds to initialize, then
-                // continue with the image upload even if page loading is slow.
-                uiHandler.postDelayed(() -> {
-                    if (pendingSearchImage != null && !lensSessionReady) {
-                        completeLensSessionWarmup();
-                    }
-                }, 5000);
-            } else if (lensSessionWebView == null) {
-                pendingSearchImage = null;
-                choose.setEnabled(true);
-                progress.setVisibility(View.GONE);
-                status.setText("تعذرت تهيئة جلسة Google Lens. أعد فتح التطبيق.");
-            }
+
+        // Treat every search as a fresh install: discard the previous Lens
+        // session and its cookies before starting the five-second warmup.
+        pendingSearchImage = image;
+        lensSessionReady = false;
+        lensWarmupInProgress = false;
+        status.setText("جارٍ حذف جلسة البحث السابقة وتهيئة Google Lens من جديد...");
+
+        if (lensSessionWebView == null) {
+            pendingSearchImage = null;
+            showUploadFailure("تعذرت تهيئة جلسة Google Lens. أعد فتح التطبيق.");
+            return;
         }
+
+        lensSessionWebView.stopLoading();
+        lensSessionWebView.clearCache(true);
+        lensSessionWebView.clearHistory();
+        lensSessionWebView.clearFormData();
+
+        CookieManager cookieManager = CookieManager.getInstance();
+        cookieManager.setAcceptCookie(true);
+        cookieManager.removeAllCookies(removed -> {
+            // Ignore a late cookie-clear callback if this search was cancelled/replaced.
+            if (pendingSearchImage == null) return;
+            cookieManager.flush();
+            lensWarmupInProgress = true;
+            status.setText("جارٍ تهيئة جلسة Google Lens الجديدة...");
+            lensSessionWebView.loadUrl("https://lens.google.com/");
+
+            // Wait up to five seconds, then upload even if Lens is still loading.
+            uiHandler.postDelayed(() -> {
+                if (pendingSearchImage != null && lensWarmupInProgress) {
+                    completeLensSessionWarmup();
+                }
+            }, 5000);
+        });
     }
 
     private void completeLensSessionWarmup() {
-        if (pendingSearchImage == null || lensSessionReady) return;
+        if (pendingSearchImage == null || lensSessionReady || !lensWarmupInProgress) return;
         lensWarmupInProgress = false;
         CookieManager.getInstance().flush();
-        // Save the one-time initialization only after Lens has loaded and cookies are flushed.
-        getSharedPreferences("lens_session", MODE_PRIVATE).edit()
-                .putBoolean("initialized_after_install", true).commit();
         lensSessionReady = true;
         Uri image = pendingSearchImage;
         pendingSearchImage = null;
