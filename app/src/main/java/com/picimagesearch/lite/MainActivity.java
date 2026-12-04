@@ -311,6 +311,9 @@ public class MainActivity extends Activity {
                     out.flush();
                 }
 
+                // Reaching this point means the complete multipart body was written
+                // and closed. Now wait for Google's HTTP acknowledgement.
+                runOnUiThread(() -> status.setText("اكتمل إرسال الصورة. ننتظر تأكيد Google لاستلامها..."));
                 int code = c.getResponseCode();
                 Map<String, List<String>> responseHeaders = c.getHeaderFields();
                 if (responseHeaders != null) {
@@ -330,10 +333,23 @@ public class MainActivity extends Activity {
                 InputStream stream = code >= 400 ? c.getErrorStream() : c.getInputStream();
                 String html = readAll(stream);
                 String resultUrl = c.getURL().toString();
-                if (code >= 400) throw new Exception("Google Lens HTTP " + code);
-                if (html.isEmpty() || !resultUrl.startsWith("https://lens.google.com/")) {
-                    throw new java.io.IOException("لم يكتمل رفع الصورة أو لم يرجع Google رابط النتائج");
+                if (code < 200 || code >= 300) {
+                    throw new java.io.IOException("لم يؤكد Google استلام الصورة (HTTP " + code + ")");
                 }
+                URI confirmedUri = new URI(resultUrl);
+                String confirmedHost = confirmedUri.getHost();
+                if (confirmedHost == null || !confirmedHost.equalsIgnoreCase("lens.google.com")
+                        || html.trim().isEmpty()) {
+                    throw new java.io.IOException("لم يصل تأكيد صالح من Google Lens بعد إرسال الصورة");
+                }
+                String lowerHtml = html.toLowerCase(java.util.Locale.US);
+                if (lowerHtml.contains("unusual traffic")
+                        || lowerHtml.contains("our systems have detected")
+                        || lowerHtml.contains("sorry/index")
+                        || lowerHtml.contains("accounts.google.com/signin")) {
+                    throw new java.io.IOException("Google أعاد صفحة تحقق أو تسجيل دخول بدل نتائج الصورة");
+                }
+                runOnUiThread(() -> status.setText("أكد Google استلام الصورة. جارٍ فتح نتائج Lens..."));
 
                 SearchResult result = new SearchResult();
                 result.resultsPage = resultUrl;
