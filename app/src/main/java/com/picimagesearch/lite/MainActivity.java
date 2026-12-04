@@ -394,9 +394,12 @@ public class MainActivity extends Activity {
                 }
                 URI confirmedUri = new URI(resultUrl);
                 String confirmedHost = confirmedUri.getHost();
-                if (confirmedHost == null || !confirmedHost.equalsIgnoreCase("lens.google.com")
-                        || html.trim().isEmpty()) {
-                    throw new java.io.IOException("لم يصل تأكيد صالح من Google Lens بعد إرسال الصورة");
+                boolean googleHost = confirmedHost != null
+                        && (confirmedHost.equalsIgnoreCase("google.com")
+                        || confirmedHost.toLowerCase(java.util.Locale.US).endsWith(".google.com"));
+                if (!googleHost || html.trim().isEmpty()) {
+                    throw new java.io.IOException("رد Google غير صالح بعد الرفع (HTTP " + code
+                            + ", host=" + confirmedHost + ", body=" + html.length() + " حرف)");
                 }
                 String lowerHtml = html.toLowerCase(java.util.Locale.US);
                 if (lowerHtml.contains("unusual traffic")
