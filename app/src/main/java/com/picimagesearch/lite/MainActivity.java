@@ -299,7 +299,8 @@ public class MainActivity extends Activity {
                 write(body, "\r\n--" + boundary + "--\r\n");
                 byte[] requestBody = body.toByteArray();
                 c.setFixedLengthStreamingMode(requestBody.length);
-                runOnUiThread(() -> status.setText("جارٍ رفع الصورة إلى Google Lens (المحاولة " + attempt + " من 3)..."));
+                final int attemptNumber = attempt;
+                runOnUiThread(() -> status.setText("جارٍ رفع الصورة إلى Google Lens (المحاولة " + attemptNumber + " من 3)..."));
                 try (OutputStream out = c.getOutputStream()) {
                     int offset = 0;
                     while (offset < requestBody.length) {
@@ -360,7 +361,7 @@ public class MainActivity extends Activity {
             }
         }
         throw new Exception("تعذر رفع الصورة بعد 3 محاولات. تحقق من الاتصال ثم أعد المحاولة. السبب: "
-                + safeMessage(lastError instanceof Exception ? (Exception) lastError : new Exception("Network error")));
+                + (lastError == null ? "Network error" : safeMessage(lastError)));
     }
 
     private void addGoogleResult(SearchResult result, String raw) {
