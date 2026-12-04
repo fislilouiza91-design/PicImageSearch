@@ -9,6 +9,7 @@ import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -26,6 +27,8 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URI;
 import java.net.URLEncoder;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
@@ -114,24 +117,17 @@ public class MainActivity extends Activity {
         worker.execute(() -> {
             try {
                 SearchResult result = yandexSearch(image);
-                String found = null;
+                List<String> products = new ArrayList<>();
                 for (String candidate : result.aliexpressUrls) {
-                    if (isProductReachable(candidate)) { found = candidate; break; }
+                    if (isProductUrl(candidate) && isProductReachable(candidate)
+                            && !products.contains(candidate)) products.add(candidate);
                 }
-                final String product = found;
+                final List<String> foundProducts = products;
                 runOnUiThread(() -> {
                     progress.setVisibility(View.GONE);
                     choose.setEnabled(true);
-                    if (product != null) {
-                        status.setText("تم العثور على صفحة منتج صالحة. جارٍ فتحها...");
-                        open(product);
-                    } else if (!result.aliexpressUrls.isEmpty()) {
-                        status.setText("عُثر على روابط AliExpress لكن تعذّر تأكيد صلاحية صفحة منتج. افتح نتائج البحث للمراجعة.");
-                        open(result.resultsPage);
-                    } else {
-                        status.setText("لم يظهر رابط AliExpress في النتائج. يمكنك مراجعة صفحة البحث أو تجربة صورة أوضح.");
-                        if (result.resultsPage != null) open(result.resultsPage);
-                    }
+                    if (!foundProducts.isEmpty()) showProductLinks(foundProducts);
+                    else status.setText("لم يتم العثور على روابط منتجات صالحة على AliExpress.");
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
@@ -179,13 +175,13 @@ public class MainActivity extends Activity {
         Matcher m = Pattern.compile("https?://[^\\\"'<>\\s]+", Pattern.CASE_INSENSITIVE).matcher(html);
         while (m.find()) {
             String u = decode(m.group());
-            if (isAliExpress(u)) result.aliexpressUrls.add(cleanUrl(u));
+            if (isAliExpress(u) && isProductUrl(u)) result.aliexpressUrls.add(cleanUrl(u));
         }
         Matcher href = Pattern.compile("href=[\\\"']([^\\\"']+)[\\\"']", Pattern.CASE_INSENSITIVE).matcher(html);
         while (href.find()) {
             String u = decode(href.group(1));
             if (u.startsWith("//")) u = "https:" + u;
-            if (u.startsWith("http") && isAliExpress(u)) result.aliexpressUrls.add(cleanUrl(u));
+            if (u.startsWith("http") && isAliExpress(u) && isProductUrl(u)) result.aliexpressUrls.add(cleanUrl(u));
         }
         c.disconnect();
         if (code >= 400 && html.isEmpty()) throw new Exception("Yandex HTTP " + code);
@@ -226,6 +222,57 @@ public class MainActivity extends Activity {
         } finally {
             bitmap.recycle();
         }
+    }
+
+    private boolean isProductUrl(String candidate) {
+        try {
+            URI uri = new URI(candidate);
+            String host = uri.getHost();
+            String path = uri.getPath();
+            return host != null && (host.equalsIgnoreCase("aliexpress.com")
+                    || host.toLowerCase().endsWith(".aliexpress.com"))
+                    && path != null && (path.contains("/item/") || path.matches(".*/i/[0-9]+[.]html"));
+        } catch (Exception ignored) { return false; }
+    }
+
+    // Show only verified AliExpress product URLs; hide search and category pages.
+    private void showProductLinks(List<String> urls) {
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setPadding(24, 28, 24, 20);
+        page.setBackgroundColor(0xFFF7F8FA);
+
+        TextView heading = new TextView(this);
+        heading.setText("روابط المنتجات على AliExpress");
+        heading.setTextSize(20);
+        heading.setTypeface(null, Typeface.BOLD);
+        heading.setTextColor(0xFF172033);
+        page.addView(heading);
+
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout links = new LinearLayout(this);
+        links.setOrientation(LinearLayout.VERTICAL);
+        for (String url : urls) {
+            TextView link = new TextView(this);
+            link.setText(url);
+            link.setTextSize(14);
+            link.setTextColor(0xFF1267B2);
+            link.setTextIsSelectable(true);
+            link.setPadding(12, 16, 12, 16);
+            links.addView(link, new LinearLayout.LayoutParams(-1, -2));
+            link.setOnClickListener(v -> open(url));
+            View separator = new View(this);
+            separator.setBackgroundColor(0xFFD9DEE7);
+            links.addView(separator, new LinearLayout.LayoutParams(-1, 1));
+        }
+        scroll.addView(links);
+        page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        Button back = new Button(this);
+        back.setText("بحث عن صورة أخرى");
+        page.addView(back, new LinearLayout.LayoutParams(-1, -2));
+        back.setOnClickListener(v -> setContentView(mainView));
+        setContentView(page);
     }
 
     private boolean isProductReachable(String candidate) {
