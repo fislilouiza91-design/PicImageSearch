@@ -215,7 +215,12 @@ public class MainActivity extends Activity {
                         addGoogleResult(parsed, value);
                         collectedLensLinks.addAll(parsed.aliexpressUrls);
                     }
-                    status.setText("صفحة Google Lens ظاهرة. روابط AliExpress المكتشفة: " + collectedLensLinks.size());
+                    if (!collectedLensLinks.isEmpty()) {
+                        // Open immediately on the first matching AliExpress product URL.
+                        autoFinishLensResults();
+                    } else if (status != null) {
+                        status.setText("صفحة Google Lens ظاهرة. جارٍ انتظار أول رابط AliExpress...");
+                    }
                 } catch (Exception ignored) { }
             });
         }
@@ -285,6 +290,9 @@ public class MainActivity extends Activity {
         page.addView(backgroundLensView, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(page);
         backgroundLensView.loadUrl(resultUrl);
+        // The upload response may already contain a usable AliExpress URL.
+        // Do not wait for Lens scrolling in that case.
+        if (!collectedLensLinks.isEmpty()) autoFinishLensResults();
     }
 
     // Automatically scroll the Lens result document and harvest each newly
@@ -335,7 +343,7 @@ public class MainActivity extends Activity {
         if (lensAutoFinishStarted) return;
         lensAutoFinishStarted = true;
         if (status != null) status.setText("انتهى فحص نتائج Lens. تم العثور على " + collectedLensLinks.size() + " رابط منتج.");
-        uiHandler.postDelayed(this::finishLensResults, 700);
+        uiHandler.postDelayed(this::finishLensResults, 180);
     }
 
     private void finishLensResults() {
