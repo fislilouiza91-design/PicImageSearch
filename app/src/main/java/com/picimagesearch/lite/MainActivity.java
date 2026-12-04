@@ -2,7 +2,6 @@ package com.picimagesearch.lite;
 
 import android.app.Activity;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -124,10 +123,6 @@ public class MainActivity extends Activity {
                 }
             }
         });
-        // Restore the one-time Lens session initialization state across app launches.
-        SharedPreferences lensPrefs = getSharedPreferences("lens_session", MODE_PRIVATE);
-        lensSessionReady = lensPrefs.getBoolean("initialized_after_install", false);
-
         // Session initialization is deferred until the user selects an image.
     }
 
@@ -149,7 +144,6 @@ public class MainActivity extends Activity {
     private WebView backgroundLensView;
     private WebView lensSessionWebView;
     private Uri pendingSearchImage;
-    private boolean pendingSearchRetry = false;
     private boolean lensSessionReady = false;
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
     private int lensPollCount = 0;
@@ -167,7 +161,6 @@ public class MainActivity extends Activity {
             startLensUpload(image);
         } else {
             pendingSearchImage = image;
-            pendingSearchRetry = false;
             status.setText("جارٍ تهيئة جلسة Google Lens وحفظ ملفات الارتباط قبل الرفع...");
             if (lensSessionWebView != null) {
                 // Bound the one-time warm-up. Even if Google's page never
@@ -186,30 +179,10 @@ public class MainActivity extends Activity {
     private void completeLensSessionWarmup() {
         if (pendingSearchImage == null) return;
         CookieManager.getInstance().flush();
-        // Persist only after the first Lens warm-up has completed and cookies are flushed.
-        getSharedPreferences("lens_session", MODE_PRIVATE).edit()
-                .putBoolean("initialized_after_install", true).commit();
         lensSessionReady = true;
         Uri image = pendingSearchImage;
-        boolean retryAfterRefresh = pendingSearchRetry;
         pendingSearchImage = null;
-        pendingSearchRetry = false;
-        startLensUpload(image, retryAfterRefresh);
-    }
-
-    private void refreshLensSessionAndRetry(Uri image) {
-        if (lensSessionWebView == null) {
-            showUploadFailure("تعذرت إعادة تهيئة جلسة Google Lens.");
-            return;
-        }
-        lensSessionReady = false;
-        pendingSearchImage = image;
-        pendingSearchRetry = true;
-        status.setText("رفض Google الجلسة السابقة. جارٍ تحديث ملفات الارتباط والمحاولة مجددًا...");
-        uiHandler.postDelayed(() -> {
-            if (pendingSearchImage == image) completeLensSessionWarmup();
-        }, 8000);
-        lensSessionWebView.loadUrl("https://lens.google.com/");
+        startLensUpload(image);
     }
 
     private void showUploadFailure(String message) {
@@ -219,10 +192,6 @@ public class MainActivity extends Activity {
     }
 
     private void startLensUpload(Uri image) {
-        startLensUpload(image, false);
-    }
-
-    private void startLensUpload(Uri image, boolean sessionAlreadyRefreshed) {
         CookieManager.getInstance().flush();
         status.setText("تم تجهيز جلسة Google Lens. جارٍ رفع الصورة...");
         worker.execute(() -> {
@@ -232,11 +201,7 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> loadLensResultsInBackground(result.resultsPage));
             } catch (Exception e) {
                 String error = safeMessage(e);
-                if (!sessionAlreadyRefreshed && error.contains("صفحة تحقق أو تسجيل دخول")) {
-                    runOnUiThread(() -> refreshLensSessionAndRetry(image));
-                } else {
-                    runOnUiThread(() -> showUploadFailure("تعذر إكمال البحث: " + error));
-                }
+                runOnUiThread(() -> showUploadFailure("تعذر إكمال البحث: " + error));
             }
         });
     }
