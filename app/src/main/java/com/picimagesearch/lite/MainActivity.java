@@ -468,6 +468,14 @@ public class MainActivity extends Activity {
             galleryGrid.addView(currentGalleryRow,new LinearLayout.LayoutParams(-1,-2));
         }
         FrameLayout card=new FrameLayout(this);
+        android.graphics.drawable.GradientDrawable cardOutline =
+                new android.graphics.drawable.GradientDrawable();
+        cardOutline.setColor(0xFFFFFFFF);
+        cardOutline.setCornerRadius(dp(14));
+        cardOutline.setStroke(dp(2), 0xFFE53935);
+        card.setBackground(cardOutline);
+        card.setClipToOutline(true);
+        card.setElevation(dp(2));
         ImageView image=new ImageView(this);
         image.setImageBitmap(bitmap);
         image.setScaleType(ImageView.ScaleType.CENTER_CROP);
