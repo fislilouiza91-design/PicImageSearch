@@ -485,29 +485,9 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(0,dp(174),1f);
         params.setMargins(dp(4),dp(4),dp(4),dp(4));
         currentGalleryRow.addView(card,params);
-        card.setOnClickListener(v->{
-            card.setEnabled(false);
-            updateGalleryStatusCounter();
-            worker.execute(()->{
-                boolean valid=isProductReachable(url);
-                runOnUiThread(()->{
-                    if(valid) openProductFromCard(url);
-                    else {
-                        image.setAlpha(0.28f);
-                        TextView invalid=new TextView(this);
-                        invalid.setText("غير صالح");
-                        invalid.setTextColor(0xFFD00000);
-                        invalid.setTextSize(16);
-                        invalid.setTypeface(null,Typeface.BOLD);
-                        invalid.setGravity(Gravity.CENTER);
-                        invalid.setPaintFlags(invalid.getPaintFlags()|android.graphics.Paint.STRIKE_THRU_TEXT_FLAG);
-                        card.addView(invalid,new FrameLayout.LayoutParams(-1,-1));
-                        card.setOnClickListener(null);
-                        updateGalleryStatusCounter();
-                    }
-                });
-            });
-        });
+        // Open the already-canonical product URL immediately on tap.
+        // No reachability request or preflight check is performed.
+        card.setOnClickListener(v -> openProductFromCard(url));
         // Keep each row at two weighted slots. A temporary spacer after
         // the first card changes row measurement when the next card arrives.
         galleryCardCount++;
