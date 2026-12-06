@@ -380,7 +380,7 @@ public class MainActivity extends Activity {
         galleryPanel = new LinearLayout(this);
         galleryPanel.setOrientation(LinearLayout.VERTICAL);
         galleryPanel.setVisibility(View.GONE);
-        galleryPanel.setPadding(dp(12), dp(12), dp(12), dp(12));
+        galleryPanel.setPadding(dp(3), dp(12), dp(3), dp(12));
         TextView heading = new TextView(this);
         heading.setText("نتائج المنتجات");
         heading.setTextSize(21);
@@ -473,7 +473,7 @@ public class MainActivity extends Activity {
                 new android.graphics.drawable.GradientDrawable();
         cardOutline.setColor(0xFFFFFFFF);
         cardOutline.setCornerRadius(dp(14));
-        cardOutline.setStroke(dp(2), 0xFFE53935);
+        cardOutline.setStroke(dp(3), 0xFFE53935);
         card.setBackground(cardOutline);
         card.setClipToOutline(true);
         card.setElevation(dp(2));
@@ -483,7 +483,7 @@ public class MainActivity extends Activity {
         image.setBackgroundColor(0xFFE8EBF0);
         card.addView(image,new FrameLayout.LayoutParams(-1,-1));
         LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(0,dp(174),1f);
-        params.setMargins(dp(4),dp(4),dp(4),dp(4));
+        params.setMargins(dp(2),dp(4),dp(2),dp(4));
         currentGalleryRow.addView(card,params);
         // Open the already-canonical product URL immediately on tap.
         // No reachability request or preflight check is performed.
