@@ -1005,16 +1005,18 @@ public class MainActivity extends Activity {
             @Override public void onPageFinished(WebView view, String loadedUrl) {
                 if (handled[0]) return;
                 String finalUrl = view.getUrl();
-                // Accept any URL hosted on AliExpress, not only /item/ product paths.
-                // Short links, category pages and localized/tracking URLs are valid too.
+                // A link is only a candidate: verify that its destination is an actual
+                // product detail page. Do not rely on /item/ because AliExpress has
+                // short/localized product routes, but reject stores, search and category pages.
                 if (!isAliExpress(candidate) || finalUrl == null || !isAliExpress(finalUrl)) {
                     failAndContinue.run();
                     return;
                 }
-                // Accept only AliExpress product-media CDN images. Generic page
-                // metadata can point to the AliExpress logo, so it is never trusted
-                // unless it is hosted on a product-image CDN.
+                // Require product-specific evidence before extracting any image:
+                // Product structured data, product OpenGraph metadata, or a product
+                // price together with a purchase control and a real page title.
                 String script = "(function(){"
+                        + "var structuredProduct=false;"
                         + "function good(u){try{var x=new URL(u,location.href),h=x.hostname.toLowerCase(),p=x.pathname.toLowerCase();"
                         + "if(!/^https?:$/.test(x.protocol))return false;"
                         + "if(!(h.endsWith('alicdn.com')||h.endsWith('aliexpress-media.com')))return false;"
@@ -1022,13 +1024,21 @@ public class MainActivity extends Activity {
                         + "return true;}catch(e){return false;}}"
                         + "var candidates=[];"
                         + "function add(u,score){if(u&&good(u))candidates.push({u:new URL(u,location.href).href,s:score});}"
-                        + "document.querySelectorAll('meta[property=\\\"og:image\\\"],meta[name=\\\"twitter:image\\\"]').forEach(function(m){add(m.content,2);});"
                         + "document.querySelectorAll('script[type=\\\"application/ld+json\\\"]').forEach(function(s){try{"
                         + "var j=JSON.parse(s.textContent);function walk(o){if(!o)return;if(Array.isArray(o)){o.forEach(walk);return;}"
-                        + "if(typeof o==='object'){if(o['@type']==='Product'||(Array.isArray(o['@type'])&&o['@type'].indexOf('Product')>=0)){"
-                        + "var im=o.image;if(typeof im==='string')add(im,8);else if(Array.isArray(im))im.forEach(function(v){add(typeof v==='string'?v:v&&v.url,8);});"
-                        + "else if(im&&im.url)add(im.url,8);}Object.keys(o).forEach(function(k){if(k!=='image')walk(o[k]);});}}walk(j);"
+                        + "if(typeof o==='object'){var t=o['@type'];if(t==='Product'||(Array.isArray(t)&&t.indexOf('Product')>=0)){"
+                        + "structuredProduct=true;var im=o.image;if(typeof im==='string')add(im,10);else if(Array.isArray(im))im.forEach(function(v){add(typeof v==='string'?v:v&&v.url,10);});"
+                        + "else if(im&&im.url)add(im.url,10);}Object.keys(o).forEach(function(k){if(k!=='image')walk(o[k]);});}}walk(j);"
                         + "}catch(e){}});"
+                        + "var ogType=document.querySelector('meta[property=\\\"og:type\\\"]');"
+                        + "var ogProduct=!!(ogType&&/product/i.test(ogType.content||''));"
+                        + "var priceMeta=document.querySelector('meta[property=\\\"product:price:amount\\\"],meta[property=\\\"product:sale_price:amount\\\"],meta[itemprop=\\\"price\\\"]');"
+                        + "var title=(document.querySelector('meta[property=\\\"og:title\\\"]')||{}).content||document.title||'';"
+                        + "var buyControl=Array.from(document.querySelectorAll('button,[role=\\\"button\\\"]')).some(function(b){"
+                        + "return /add to cart|buy now|加入购物车|立即购买|ajouter au panier|acheter maintenant|añadir al carrito|comprar ahora/i.test((b.innerText||b.getAttribute('aria-label')||'').trim());});"
+                        + "var productPage=structuredProduct||ogProduct||!!(priceMeta&&priceMeta.content!==''&&buyControl&&title.trim().length>5);"
+                        + "if(!productPage)return JSON.stringify({product:false,image:''});"
+                        + "document.querySelectorAll('meta[property=\\\"og:image\\\"],meta[name=\\\"twitter:image\\\"]').forEach(function(m){add(m.content,structuredProduct?7:5);});"
                         + "Array.from(document.querySelectorAll('img')).forEach(function(i){"
                         + "var u=i.currentSrc||i.src||i.getAttribute('data-src')||i.getAttribute('data-lazy-src')||i.getAttribute('image-src');"
                         + "var w=i.naturalWidth||i.width||0,h=i.naturalHeight||i.height||0;"
@@ -1039,7 +1049,7 @@ public class MainActivity extends Activity {
                         + "v.split(',').forEach(function(part){add(part.trim().split(/\\\\s+/)[0],4);});}});"
                         + "candidates.sort(function(a,b){return b.s-a.s;});"
                         + "var unique=[];var seen=new Set();candidates.forEach(function(x){if(!seen.has(x.u)){seen.add(x.u);unique.push(x.u);}});"
-                        + "return JSON.stringify({page:location.href,image:unique.length?unique[0]:'',count:unique.length});"
+                        + "return JSON.stringify({product:true,page:location.href,image:unique.length?unique[0]:'',count:unique.length});"
                         + "})()";
                 view.evaluateJavascript(script, value -> {
                     if (handled[0]) return;
@@ -1047,8 +1057,9 @@ public class MainActivity extends Activity {
                         Object decoded = new org.json.JSONTokener(value == null ? "null" : value).nextValue();
                         String payload = decoded instanceof String ? (String) decoded : String.valueOf(decoded);
                         org.json.JSONObject data = new org.json.JSONObject(payload);
+                        boolean productPage = data.optBoolean("product", false);
                         String imageUrl = data.optString("image", "");
-                        if (imageUrl.isEmpty() || (!imageUrl.startsWith("https://")
+                        if (!productPage || imageUrl.isEmpty() || (!imageUrl.startsWith("https://")
                                 && !imageUrl.startsWith("http://"))) {
                             failAndContinue.run();
                             return;
