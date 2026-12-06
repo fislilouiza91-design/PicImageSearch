@@ -495,11 +495,9 @@ public class MainActivity extends Activity {
                 });
             });
         });
+        // Keep each row at two weighted slots. A temporary spacer after
+        // the first card changes row measurement when the next card arrives.
         galleryCardCount++;
-        if(galleryCardCount%2==1){
-            View spacer=new View(this);
-            currentGalleryRow.addView(spacer,new LinearLayout.LayoutParams(0,dp(174),1f));
-        }
         if(galleryStatus!=null)galleryStatus.setText("تم إنشاء "+galleryCardCount+" بطاقة مباشرة من صور Google Lens.");
     }
 
