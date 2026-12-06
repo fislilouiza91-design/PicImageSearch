@@ -269,7 +269,7 @@ public class MainActivity extends Activity {
                         }
                     }
                     if (galleryStatus != null) {
-                        updateGalleryStatusCounter()
+                        updateGalleryStatusCounter();
                     }
                 } catch (Exception ignored) { }
             });
@@ -284,7 +284,7 @@ public class MainActivity extends Activity {
         lastLensHeight = -1;
         lensAutoFinishStarted = false;
         createProductGallery(0);
-        updateGalleryStatusCounter()
+        updateGalleryStatusCounter();
         backgroundLensView = new WebView(this);
         backgroundLensView.setVisibility(View.INVISIBLE);
         backgroundLensView.setAlpha(0f);
@@ -299,7 +299,7 @@ public class MainActivity extends Activity {
         backgroundLensView.addJavascriptInterface(new LensBridge(), "LensResults");
         backgroundLensView.setWebViewClient(new WebViewClient() {
             @Override public void onPageFinished(WebView view, String url) {
-                if (galleryStatus != null) updateGalleryStatusCounter()
+                if (galleryStatus != null) updateGalleryStatusCounter();
                 pollLensDom();
             }
         });
@@ -341,9 +341,9 @@ public class MainActivity extends Activity {
                 if(height==lastLensHeight && top+client>=height-12) stableBottomPolls++; else stableBottomPolls=0;
                 lastLensHeight=height;
             } catch(Exception ignored) { }
-            if(galleryStatus!=null) updateGalleryStatusCounter()
+            if(galleryStatus!=null) updateGalleryStatusCounter();
             if(stableBottomPolls>=10) {
-                if(galleryStatus!=null) updateGalleryStatusCounter()
+                if(galleryStatus!=null) updateGalleryStatusCounter();
                 uiHandler.postDelayed(this::pollLensDom,5000);
             } else {
                 uiHandler.postDelayed(this::pollLensDom,1200);
@@ -362,7 +362,7 @@ public class MainActivity extends Activity {
     }
 
     private void finishLensResults() {
-        if (galleryStatus != null) updateGalleryStatusCounter()
+        if (galleryStatus != null) updateGalleryStatusCounter();
     }
 
         private int dp(int value) {
@@ -387,7 +387,7 @@ public class MainActivity extends Activity {
         heading.setTextColor(0xFF172033);
         galleryPanel.addView(heading, new LinearLayout.LayoutParams(-1,-2));
         galleryStatus = new TextView(this);
-        updateGalleryStatusCounter()
+        updateGalleryStatusCounter();
         galleryStatus.setTextSize(13);
         galleryStatus.setTextColor(0xFF596579);
         galleryStatus.setPadding(0,dp(6),0,dp(10));
@@ -455,7 +455,7 @@ public class MainActivity extends Activity {
         mainView.setVisibility(View.GONE);
         galleryPanel.setVisibility(View.VISIBLE);
         if (galleryStatus != null) {
-            updateGalleryStatusCounter()
+            updateGalleryStatusCounter();
         }
     }
 
@@ -478,7 +478,7 @@ public class MainActivity extends Activity {
         currentGalleryRow.addView(card,params);
         card.setOnClickListener(v->{
             card.setEnabled(false);
-            updateGalleryStatusCounter()
+            updateGalleryStatusCounter();
             worker.execute(()->{
                 boolean valid=isProductReachable(url);
                 runOnUiThread(()->{
@@ -494,7 +494,7 @@ public class MainActivity extends Activity {
                         invalid.setPaintFlags(invalid.getPaintFlags()|android.graphics.Paint.STRIKE_THRU_TEXT_FLAG);
                         card.addView(invalid,new FrameLayout.LayoutParams(-1,-1));
                         card.setOnClickListener(null);
-                        updateGalleryStatusCounter()
+                        updateGalleryStatusCounter();
                     }
                 });
             });
@@ -502,7 +502,7 @@ public class MainActivity extends Activity {
         // Keep each row at two weighted slots. A temporary spacer after
         // the first card changes row measurement when the next card arrives.
         galleryCardCount++;
-        if(galleryStatus!=null)updateGalleryStatusCounter()
+        if(galleryStatus!=null)updateGalleryStatusCounter();
     }
 
         // Compatibility wrapper for the unused legacy candidate flow.
@@ -941,7 +941,7 @@ public class MainActivity extends Activity {
     private void openProductCandidates(List<String> urls, int index) {
         if (index >= urls.size()) {
             if (galleryStatus != null) {
-                updateGalleryStatusCounter()
+                updateGalleryStatusCounter();
             }
             stopCandidateValidation();
             return;
@@ -967,7 +967,7 @@ public class MainActivity extends Activity {
             handled[0] = true;
             stopCandidateValidation();
             if (galleryStatus != null) {
-                updateGalleryStatusCounter()
+                updateGalleryStatusCounter();
             }
             uiHandler.postDelayed(() -> openProductCandidates(urls, attempt + 1), 450);
         };
@@ -1037,7 +1037,7 @@ public class MainActivity extends Activity {
                         handled[0] = true;
                         stopCandidateValidation();
                         if (galleryStatus != null) {
-                            updateGalleryStatusCounter()
+                            updateGalleryStatusCounter();
                         }
                         imageLoader.execute(() -> {
                             Bitmap bitmap = downloadProductImage(imageUrl);
@@ -1056,7 +1056,7 @@ public class MainActivity extends Activity {
         });
 
         if (galleryStatus != null) {
-            updateGalleryStatusCounter()
+            updateGalleryStatusCounter();
         }
         uiHandler.postDelayed(failAndContinue, 25000);
         try {
