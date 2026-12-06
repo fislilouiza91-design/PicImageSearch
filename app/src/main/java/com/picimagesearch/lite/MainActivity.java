@@ -308,11 +308,7 @@ public class MainActivity extends Activity {
     // loaded batch. The user only chooses the image; no manual scrolling/tap.
     private void pollLensDom() {
         if (backgroundLensView == null || lensAutoFinishStarted) return;
-        if (lensPollCount >= 120) {
-            lensAutoFinishStarted = true;
-            if (galleryStatus != null) galleryStatus.setText("انتهى تحميل نتائج Google Lens. البطاقات المعروضة: " + galleryCardCount);
-            return;
-        }
+        // Keep collecting while the user browses the independent gallery.
         lensPollCount++;
         String script = "(function(){"
                 + "var out=[];var seen=new Set();"
@@ -344,9 +340,11 @@ public class MainActivity extends Activity {
             } catch(Exception ignored) { }
             if(galleryStatus!=null) galleryStatus.setText("جارٍ التقاط بطاقات Lens مباشرة... " + galleryCardCount);
             if(stableBottomPolls>=10) {
-                lensAutoFinishStarted=true;
-                if(galleryStatus!=null) galleryStatus.setText("اكتمل تحميل النتائج. عدد البطاقات: "+galleryCardCount);
-            } else uiHandler.postDelayed(this::pollLensDom,1200);
+                if(galleryStatus!=null) galleryStatus.setText("نراقب نتائج Google Lens ونضيف أي منتجات جديدة تلقائيًا. البطاقات: "+galleryCardCount);
+                uiHandler.postDelayed(this::pollLensDom,5000);
+            } else {
+                uiHandler.postDelayed(this::pollLensDom,1200);
+            }
         });
     }
 
