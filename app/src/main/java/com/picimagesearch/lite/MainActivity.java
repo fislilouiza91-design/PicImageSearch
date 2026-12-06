@@ -483,7 +483,7 @@ public class MainActivity extends Activity {
         image.setBackgroundColor(0xFFE8EBF0);
         card.addView(image,new FrameLayout.LayoutParams(-1,-1));
         LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(0,dp(174),1f);
-        params.setMargins(dp(2),dp(4),dp(2),dp(4));
+        params.setMargins(dp(5),dp(4),dp(5),dp(4));
         currentGalleryRow.addView(card,params);
         // Open the already-canonical product URL immediately on tap.
         // No reachability request or preflight check is performed.
