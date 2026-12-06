@@ -394,6 +394,7 @@ public class MainActivity extends Activity {
         newSearch.setOnClickListener(v->{
             lensAutoFinishStarted=true;
             if(backgroundLensView!=null){backgroundLensView.stopLoading();backgroundLensView.destroy();backgroundLensView=null;}
+            mainView.setVisibility(View.VISIBLE);
             if (mainView.getParent() instanceof android.view.ViewGroup) {
                 ((android.view.ViewGroup) mainView.getParent()).removeView(mainView);
             }
