@@ -999,15 +999,35 @@ public class MainActivity extends Activity {
                     failAndContinue.run();
                     return;
                 }
+                // Accept only AliExpress product-media CDN images. Generic page
+                // metadata can point to the AliExpress logo, so it is never trusted
+                // unless it is hosted on a product-image CDN.
                 String script = "(function(){"
-                        + "var meta=document.querySelector('meta[property=\"og:image\"]')"
-                        + "||document.querySelector('meta[name=\"twitter:image\"]');"
-                        + "var image=meta?(meta.content||meta.getAttribute('content')):'';"
-                        + "if(!image){var imgs=Array.from(document.images).filter(function(i){"
-                        + "return i.naturalWidth>120&&i.naturalHeight>80;});"
-                        + "imgs.sort(function(a,b){return (b.naturalWidth*b.naturalHeight)-(a.naturalWidth*a.naturalHeight);});"
-                        + "if(imgs.length)image=imgs[0].currentSrc||imgs[0].src;}"
-                        + "return JSON.stringify({page:location.href,image:image});"
+                        + "function good(u){try{var x=new URL(u,location.href),h=x.hostname.toLowerCase(),p=x.pathname.toLowerCase();"
+                        + "if(!/^https?:$/.test(x.protocol))return false;"
+                        + "if(!(h.endsWith('alicdn.com')||h.endsWith('aliexpress-media.com')))return false;"
+                        + "if(/logo|icon|sprite|avatar|placeholder|loading|default|store_badge/i.test(p))return false;"
+                        + "return true;}catch(e){return false;}}"
+                        + "var candidates=[];"
+                        + "function add(u,score){if(u&&good(u))candidates.push({u:new URL(u,location.href).href,s:score});}"
+                        + "document.querySelectorAll('meta[property=\\\"og:image\\\"],meta[name=\\\"twitter:image\\\"]').forEach(function(m){add(m.content,2);});"
+                        + "document.querySelectorAll('script[type=\\\"application/ld+json\\\"]').forEach(function(s){try{"
+                        + "var j=JSON.parse(s.textContent);function walk(o){if(!o)return;if(Array.isArray(o)){o.forEach(walk);return;}"
+                        + "if(typeof o==='object'){if(o['@type']==='Product'||(Array.isArray(o['@type'])&&o['@type'].indexOf('Product')>=0)){"
+                        + "var im=o.image;if(typeof im==='string')add(im,8);else if(Array.isArray(im))im.forEach(function(v){add(typeof v==='string'?v:v&&v.url,8);});"
+                        + "else if(im&&im.url)add(im.url,8);}Object.keys(o).forEach(function(k){if(k!=='image')walk(o[k]);});}}walk(j);"
+                        + "}catch(e){}});"
+                        + "Array.from(document.querySelectorAll('img')).forEach(function(i){"
+                        + "var u=i.currentSrc||i.src||i.getAttribute('data-src')||i.getAttribute('data-lazy-src')||i.getAttribute('image-src');"
+                        + "var w=i.naturalWidth||i.width||0,h=i.naturalHeight||i.height||0;"
+                        + "if(w>=160&&h>=160)add(u,6+(w*h/1000000));"
+                        + "['data-src','data-lazy-src','image-src','src'].forEach(function(k){var v=i.getAttribute(k);if(v)add(v,3);});"
+                        + "});"
+                        + "document.querySelectorAll('source[srcset],img[srcset]').forEach(function(i){var v=i.getAttribute('srcset');if(v){"
+                        + "v.split(',').forEach(function(part){add(part.trim().split(/\\\\s+/)[0],4);});}});"
+                        + "candidates.sort(function(a,b){return b.s-a.s;});"
+                        + "var unique=[];var seen=new Set();candidates.forEach(function(x){if(!seen.has(x.u)){seen.add(x.u);unique.push(x.u);}});"
+                        + "return JSON.stringify({page:location.href,image:unique.length?unique[0]:'',count:unique.length});"
                         + "})()";
                 view.evaluateJavascript(script, value -> {
                     if (handled[0]) return;
