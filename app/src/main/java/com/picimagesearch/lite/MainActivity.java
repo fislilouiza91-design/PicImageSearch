@@ -60,6 +60,7 @@ public class MainActivity extends Activity {
     private LinearLayout resultsRoot, galleryPanel, productPanel, galleryGrid, currentGalleryRow;
     private TextView galleryStatus;
     private int galleryCardCount = 0;
+    private boolean galleryDisplayed = false;
     private final Set<String> displayedProductKeys = new LinkedHashSet<>();
     private ValueCallback<Uri[]> lensFileCallback;
 
@@ -364,12 +365,14 @@ public class MainActivity extends Activity {
 
     private void createProductGallery(int total) {
         galleryCardCount = 0;
+        galleryDisplayed = false;
         currentGalleryRow = null;
         resultsRoot = new LinearLayout(this);
         resultsRoot.setOrientation(LinearLayout.VERTICAL);
         resultsRoot.setBackgroundColor(0xFFF5F6F8);
         galleryPanel = new LinearLayout(this);
         galleryPanel.setOrientation(LinearLayout.VERTICAL);
+        galleryPanel.setVisibility(View.GONE);
         galleryPanel.setPadding(dp(12), dp(12), dp(12), dp(12));
         TextView heading = new TextView(this);
         heading.setText("نتائج المنتجات");
@@ -393,6 +396,9 @@ public class MainActivity extends Activity {
         newSearch.setOnClickListener(v->{
             lensAutoFinishStarted=true;
             if(backgroundLensView!=null){backgroundLensView.stopLoading();backgroundLensView.destroy();backgroundLensView=null;}
+            if (mainView.getParent() instanceof android.view.ViewGroup) {
+                ((android.view.ViewGroup) mainView.getParent()).removeView(mainView);
+            }
             setContentView(mainView);
         });
         galleryPanel.addView(newSearch,new LinearLayout.LayoutParams(-1,-2));
@@ -407,6 +413,10 @@ public class MainActivity extends Activity {
             productPanel.setVisibility(View.GONE);galleryPanel.setVisibility(View.VISIBLE);
         });
         productPanel.addView(backToGallery,new LinearLayout.LayoutParams(-1,-2));
+        if (mainView.getParent() instanceof android.view.ViewGroup) {
+            ((android.view.ViewGroup) mainView.getParent()).removeView(mainView);
+        }
+        resultsRoot.addView(mainView,new LinearLayout.LayoutParams(-1,0,1));
         resultsRoot.addView(galleryPanel,new LinearLayout.LayoutParams(-1,0,1));
         resultsRoot.addView(productPanel,new LinearLayout.LayoutParams(-1,0,1));
         setContentView(resultsRoot);
@@ -434,6 +444,11 @@ public class MainActivity extends Activity {
 
     private void addLensProductCard(Bitmap bitmap,String url) {
         if(bitmap==null||galleryGrid==null)return;
+        if(!galleryDisplayed){
+            galleryDisplayed=true;
+            mainView.setVisibility(View.GONE);
+            galleryPanel.setVisibility(View.VISIBLE);
+        }
         if(galleryCardCount%2==0){
             currentGalleryRow=new LinearLayout(this);
             currentGalleryRow.setOrientation(LinearLayout.HORIZONTAL);
