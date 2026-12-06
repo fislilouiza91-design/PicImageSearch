@@ -479,7 +479,12 @@ public class MainActivity extends Activity {
         if(galleryStatus!=null)galleryStatus.setText("تم إنشاء "+galleryCardCount+" بطاقة مباشرة من صور Google Lens.");
     }
 
-        private void openProductFromCard(String url) {
+        // Compatibility wrapper for the unused legacy candidate flow.
+    private void addProductImageCard(Bitmap bitmap, String url) {
+        addLensProductCard(bitmap, url);
+    }
+
+    private void openProductFromCard(String url) {
         if (resultsRoot == null || productPanel == null) return;
         galleryPanel.setVisibility(View.GONE);
         productPanel.setVisibility(View.VISIBLE);
