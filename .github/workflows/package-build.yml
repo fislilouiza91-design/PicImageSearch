@@ -26,11 +26,11 @@ jobs:
       - name: Build source and wheel distributions
         run: python -m build
 
-      - name: Install built wheel
-        run: python -m pip install --no-deps dist/*.whl
+      - name: Install built wheel and runtime dependencies
+        run: python -m pip install dist/*.whl
 
-      - name: Verify installed package
-        run: python -c "import PicImageSearch; print('PicImageSearch import OK:', PicImageSearch.__file__)"
+      - name: Verify installed package and Google Lens engine
+        run: python -c "from PicImageSearch import GoogleLens, Network; print('Package, GoogleLens and Network imports OK')"
 
       - name: Upload distributions
         uses: actions/upload-artifact@v4
