@@ -1005,26 +1005,19 @@ public class MainActivity extends Activity {
             @Override public void onPageFinished(WebView view, String loadedUrl) {
                 if (handled[0]) return;
                 String finalUrl = view.getUrl();
-                // A link is only a candidate: verify that its destination is an actual
-                // product detail page. Do not rely on /item/ because AliExpress has
-                // short/localized product routes, but reject stores, search and category pages.
-                if (!isAliExpress(candidate) || finalUrl == null || !isAliExpress(finalUrl)) {
+                // Google Lens already supplies product-result links. Here only verify
+                // that the shortened/redirected URL reaches a working AliExpress page.
+                if (finalUrl == null || !isAliExpress(finalUrl)) {
                     failAndContinue.run();
                     return;
                 }
-                // Fast check: the AliExpress page must load and visibly contain
-                // a product title, a product price, and a real product image.
-                // Avoid expensive JSON-LD parsing and strict metadata matching.
+                // Image extraction is best-effort only; it must never decide whether
+                // the link itself is valid.
                 String script = "(function(){"
-                        + "function visible(e){if(!e)return false;var r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>80&&r.height>80&&s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity||1)>0;}"
-                        + "function good(u){try{var x=new URL(u,location.href),h=x.hostname.toLowerCase(),p=x.pathname.toLowerCase();return /^https?:$/.test(x.protocol)&&(h.endsWith('alicdn.com')||h.endsWith('aliexpress-media.com'))&&!/logo|icon|sprite|avatar|placeholder|loading|default|store_badge/i.test(p);}catch(e){return false;}}"
-                        + "var title=(document.querySelector('h1')||document.querySelector('[class*=title]')||{}).innerText||document.title||'';"
-                        + "var price=Array.from(document.querySelectorAll('[class*=price], [itemprop=price], meta[property*=price]')).some(function(e){var t=(e.innerText||e.content||e.getAttribute('content')||'').trim();return /[0-9]/.test(t)&&visible(e);});"
-                        + "var image='';var imgs=Array.from(document.images).filter(function(i){return visible(i)&&good(i.currentSrc||i.src||i.getAttribute('data-src')||'');});"
-                        + "imgs.sort(function(a,b){return (b.naturalWidth*b.naturalHeight)-(a.naturalWidth*a.naturalHeight);});"
-                        + "if(imgs.length)image=imgs[0].currentSrc||imgs[0].src||imgs[0].getAttribute('data-src')||'';"
-                        + "var product=!!(title.trim().length>3&&price&&image);"
-                        + "return JSON.stringify({product:product,image:image});"
+                        + "function good(u){try{var x=new URL(u,location.href),h=x.hostname.toLowerCase();return /^https?:$/.test(x.protocol)&&(h.endsWith('alicdn.com')||h.endsWith('aliexpress-media.com'));}catch(e){return false;}}"
+                        + "var m=document.querySelector('meta[property=\\\"og:image\\\"]');var image=m?(m.content||''):'';"
+                        + "if(!good(image)){image='';var a=Array.from(document.images).map(function(i){return {u:i.currentSrc||i.src||i.getAttribute('data-src')||i.getAttribute('data-lazy-src')||'',w:i.naturalWidth||i.width||0,h:i.naturalHeight||i.height||0};}).filter(function(x){return good(x.u)&&x.w>=100&&x.h>=100;});a.sort(function(x,y){return y.w*y.h-x.w*x.h;});if(a.length)image=a[0].u;}"
+                        + "return JSON.stringify({image:image});"
                         + "})()";
                 view.evaluateJavascript(script, value -> {
                     if (handled[0]) return;
@@ -1032,25 +1025,30 @@ public class MainActivity extends Activity {
                         Object decoded = new org.json.JSONTokener(value == null ? "null" : value).nextValue();
                         String payload = decoded instanceof String ? (String) decoded : String.valueOf(decoded);
                         org.json.JSONObject data = new org.json.JSONObject(payload);
-                        boolean productPage = data.optBoolean("product", false);
                         String imageUrl = data.optString("image", "");
-                        if (!productPage || imageUrl.isEmpty() || (!imageUrl.startsWith("https://")
-                                && !imageUrl.startsWith("http://"))) {
-                            failAndContinue.run();
-                            return;
-                        }
                         handled[0] = true;
                         stopCandidateValidation();
                         if (galleryStatus != null) {
-                            galleryStatus.setText("نجح اختبار المنتج " + (attempt + 1) + "/"
-                                    + urls.size() + ". جارٍ تحميل صورته...");
+                            galleryStatus.setText("الرابط يعمل (" + (attempt + 1) + "/"
+                                    + urls.size() + "). البطاقات المعروضة: " + galleryCardCount);
                         }
-                        imageLoader.execute(() -> {
-                            Bitmap bitmap = downloadProductImage(imageUrl);
-                            if (bitmap != null) {
-                                runOnUiThread(() -> addProductImageCard(bitmap, candidate));
-                            }
-                        });
+                        if (!imageUrl.isEmpty() && (imageUrl.startsWith("https://")
+                                || imageUrl.startsWith("http://"))) {
+                            imageLoader.execute(() -> {
+                                Bitmap bitmap = downloadProductImage(imageUrl);
+                                if (bitmap != null) {
+                                    runOnUiThread(() -> addProductImageCard(bitmap, candidate));
+                                }
+                            });
+                        }
+                        uiHandler.postDelayed(() -> openProductCandidates(urls, attempt + 1), 180);
+                    } catch (Exception ignored) {
+                        // A loaded AliExpress page is valid even if image extraction fails.
+                        handled[0] = true;
+                        stopCandidateValidation();
+                        uiHandler.postDelayed(() -> openProductCandidates(urls, attempt + 1), 180);
+                    }
+                });
                         // Start checking the next result immediately; image loading
                         // happens independently so cards appear as soon as each image arrives.
                         uiHandler.postDelayed(() -> openProductCandidates(urls, attempt + 1), 250);
