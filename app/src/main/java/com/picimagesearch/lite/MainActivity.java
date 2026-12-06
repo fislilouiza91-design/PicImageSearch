@@ -260,12 +260,13 @@ public class MainActivity extends Activity {
                         SearchResult parsed = new SearchResult();
                         addGoogleResult(parsed, rawUrl);
                         for (String productUrl : parsed.aliexpressUrls) {
+                            // Only canonical product URLs with a Lens preview are
+                            // eligible for display. Never open or validate the product
+                            // page during collection.
+                            if (imageUrl.isEmpty()) continue;
                             collectedLensLinks.add(productUrl);
-                            // Reveal the independent gallery as soon as Lens yields
-                            // its first AliExpress product URL. Do not wait for the
-                            // preview image download to finish (or succeed).
                             revealProductGallery();
-                            if (!imageUrl.isEmpty()) queueLensProductCard(productUrl, imageUrl);
+                            queueLensProductCard(productUrl, imageUrl);
                         }
                     }
                     if (galleryStatus != null) {
@@ -716,7 +717,8 @@ public class MainActivity extends Activity {
                 String host = parsed.getHost();
 
                 if (isAliExpress(u) && isProductUrl(u)) {
-                    result.aliexpressUrls.add(u);
+                    String canonicalUrl = canonicalAliExpressProductUrl(u);
+                    if (canonicalUrl != null) result.aliexpressUrls.add(canonicalUrl);
                     continue;
                 }
 
@@ -775,6 +777,23 @@ public class MainActivity extends Activity {
             return compressed.toByteArray();
         } finally {
             bitmap.recycle();
+        }
+    }
+
+    // Convert Lens product links to one stable AliExpress item URL without
+    // requesting the product page. Unknown or malformed product IDs are rejected.
+    private String canonicalAliExpressProductUrl(String candidate) {
+        try {
+            URI uri = new URI(candidate);
+            if (!isAliExpress(candidate)) return null;
+            String path = uri.getPath();
+            if (path == null) return null;
+            Matcher matcher = Pattern.compile("(?i)/(?:item|i)/(\\d{10,20})(?:\\.html)?/?").matcher(path);
+            if (!matcher.find()) return null;
+            String productId = matcher.group(1);
+            return "https://www.aliexpress.com/item/" + productId + ".html";
+        } catch (Exception ignored) {
+            return null;
         }
     }
 
