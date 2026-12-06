@@ -1012,45 +1012,19 @@ public class MainActivity extends Activity {
                     failAndContinue.run();
                     return;
                 }
-                // Require product-specific evidence before extracting any image:
-                // Product structured data, product OpenGraph metadata, or a product
-                // price together with a purchase control and a real page title.
+                // Fast check: the AliExpress page must load and visibly contain
+                // a product title, a product price, and a real product image.
+                // Avoid expensive JSON-LD parsing and strict metadata matching.
                 String script = "(function(){"
-                        + "var structuredProduct=false,structuredOffer=false,structuredName='';"
-                        + "function good(u){try{var x=new URL(u,location.href),h=x.hostname.toLowerCase(),p=x.pathname.toLowerCase();"
-                        + "if(!/^https?:$/.test(x.protocol))return false;"
-                        + "if(!(h.endsWith('alicdn.com')||h.endsWith('aliexpress-media.com')))return false;"
-                        + "if(/logo|icon|sprite|avatar|placeholder|loading|default|store_badge/i.test(p))return false;"
-                        + "return true;}catch(e){return false;}}"
-                        + "var candidates=[];"
-                        + "function add(u,score){if(u&&good(u))candidates.push({u:new URL(u,location.href).href,s:score});}"
-                        + "document.querySelectorAll('script[type=\\\"application/ld+json\\\"]').forEach(function(s){try{"
-                        + "var j=JSON.parse(s.textContent);function walk(o){if(!o)return;if(Array.isArray(o)){o.forEach(walk);return;}"
-                        + "if(typeof o==='object'){var t=o['@type'];if(t==='Product'||(Array.isArray(t)&&t.indexOf('Product')>=0)){"
-                        + "var im=o.image,hasImage=!!im,offers=o.offers,hasOffer=!!(offers&&(Array.isArray(offers)?offers.some(function(v){return v&&v.price!=null;}):offers.price!=null));"
-                        + "if(o.name&&hasImage&&hasOffer){structuredProduct=true;structuredOffer=true;structuredName=String(o.name);"
-                        + "if(typeof im==='string')add(im,10);else if(Array.isArray(im))im.forEach(function(v){add(typeof v==='string'?v:v&&v.url,10);});"
-                        + "else if(im&&im.url)add(im.url,10);}}Object.keys(o).forEach(function(k){if(k!=='image')walk(o[k]);});}}walk(j);"
-                        + "}catch(e){}});"
-                        + "var priceMeta=document.querySelector('meta[property=\\\"product:price:amount\\\"],meta[property=\\\"product:sale_price:amount\\\"],meta[itemprop=\\\"price\\\"]');"
-                        + "var title=(document.querySelector('meta[property=\\\"og:title\\\"]')||{}).content||document.title||'';"
-                        + "var buyControl=Array.from(document.querySelectorAll('button,[role=\\\"button\\\"],input[type=\\\"button\\\"],input[type=\\\"submit\\\"]')).some(function(b){"
-                        + "return /add to cart|buy now|加入购物车|立即购买|ajouter au panier|acheter maintenant|añadir al carrito|comprar ahora|acquista|in den warenkorb|カートに入れる|장바구니|أضف إلى السلة|اشتر الآن/i.test((b.innerText||b.value||b.getAttribute('aria-label')||'').trim());});"
-                        + "var nameMatches=!structuredName||title.toLowerCase().indexOf(structuredName.toLowerCase().slice(0,Math.min(18,structuredName.length)))>=0;"
-                        + "var productPage=structuredProduct&&structuredOffer&&nameMatches&&(buyControl||!!(priceMeta&&priceMeta.content&&Number(priceMeta.content)>0));"
-                        + "if(!productPage)return JSON.stringify({product:false,image:''});"
-                        + "document.querySelectorAll('meta[property=\\\"og:image\\\"],meta[name=\\\"twitter:image\\\"]').forEach(function(m){add(m.content,structuredProduct?7:5);});"
-                        + "Array.from(document.querySelectorAll('img')).forEach(function(i){"
-                        + "var u=i.currentSrc||i.src||i.getAttribute('data-src')||i.getAttribute('data-lazy-src')||i.getAttribute('image-src');"
-                        + "var w=i.naturalWidth||i.width||0,h=i.naturalHeight||i.height||0;"
-                        + "if(w>=160&&h>=160)add(u,6+(w*h/1000000));"
-                        + "['data-src','data-lazy-src','image-src','src'].forEach(function(k){var v=i.getAttribute(k);if(v)add(v,3);});"
-                        + "});"
-                        + "document.querySelectorAll('source[srcset],img[srcset]').forEach(function(i){var v=i.getAttribute('srcset');if(v){"
-                        + "v.split(',').forEach(function(part){add(part.trim().split(/\\\\s+/)[0],4);});}});"
-                        + "candidates.sort(function(a,b){return b.s-a.s;});"
-                        + "var unique=[];var seen=new Set();candidates.forEach(function(x){if(!seen.has(x.u)){seen.add(x.u);unique.push(x.u);}});"
-                        + "return JSON.stringify({product:true,page:location.href,image:unique.length?unique[0]:'',count:unique.length});"
+                        + "function visible(e){if(!e)return false;var r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>80&&r.height>80&&s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity||1)>0;}"
+                        + "function good(u){try{var x=new URL(u,location.href),h=x.hostname.toLowerCase(),p=x.pathname.toLowerCase();return /^https?:$/.test(x.protocol)&&(h.endsWith('alicdn.com')||h.endsWith('aliexpress-media.com'))&&!/logo|icon|sprite|avatar|placeholder|loading|default|store_badge/i.test(p);}catch(e){return false;}}"
+                        + "var title=(document.querySelector('h1')||document.querySelector('[class*=title]')||{}).innerText||document.title||'';"
+                        + "var price=Array.from(document.querySelectorAll('[class*=price], [itemprop=price], meta[property*=price]')).some(function(e){var t=(e.innerText||e.content||e.getAttribute('content')||'').trim();return /[0-9]/.test(t)&&visible(e);});"
+                        + "var image='';var imgs=Array.from(document.images).filter(function(i){return visible(i)&&good(i.currentSrc||i.src||i.getAttribute('data-src')||'');});"
+                        + "imgs.sort(function(a,b){return (b.naturalWidth*b.naturalHeight)-(a.naturalWidth*a.naturalHeight);});"
+                        + "if(imgs.length)image=imgs[0].currentSrc||imgs[0].src||imgs[0].getAttribute('data-src')||'';"
+                        + "var product=!!(title.trim().length>3&&price&&image);"
+                        + "return JSON.stringify({product:product,image:image});"
                         + "})()";
                 view.evaluateJavascript(script, value -> {
                     if (handled[0]) return;
