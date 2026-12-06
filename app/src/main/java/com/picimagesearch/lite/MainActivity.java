@@ -53,6 +53,10 @@ public class MainActivity extends Activity {
     private Uri selectedImage;
     private View mainView;
     private WebView productWebView;
+    private WebView validatorWebView;
+    private LinearLayout resultsRoot, galleryPanel, productPanel, galleryGrid, currentGalleryRow;
+    private TextView galleryStatus;
+    private int galleryCardCount = 0;
     private ValueCallback<Uri[]> lensFileCallback;
 
     @Override public void onCreate(Bundle state) {
@@ -390,9 +394,161 @@ public class MainActivity extends Activity {
         ArrayList<String> urls = new ArrayList<>(collectedLensLinks);
         if (urls.isEmpty()) {
             status.setText("انتهى البحث، لكن Google Lens لم يُرجع روابط منتجات AliExpress قابلة للاستخراج. جرّب صورة أخرى.");
-        } else {
-            status.setText("تم العثور على " + urls.size() + " رابط منتج. جارٍ تجربة الروابط بالترتيب...");
-            openProductCandidates(urls, 0);
+            return;
+        }
+        createProductGallery(urls.size());
+        galleryStatus.setText("تم العثور على " + urls.size() + " رابطًا. جارٍ اختبار المنتجات وعرض الصور الناجحة...");
+        openProductCandidates(urls, 0);
+    }
+
+    private int dp(int value) {
+        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    private void createProductGallery(int total) {
+        galleryCardCount = 0;
+        currentGalleryRow = null;
+        resultsRoot = new LinearLayout(this);
+        resultsRoot.setOrientation(LinearLayout.VERTICAL);
+        resultsRoot.setBackgroundColor(0xFFF5F6F8);
+
+        galleryPanel = new LinearLayout(this);
+        galleryPanel.setOrientation(LinearLayout.VERTICAL);
+        galleryPanel.setPadding(dp(12), dp(12), dp(12), dp(12));
+
+        TextView heading = new TextView(this);
+        heading.setText("نتائج المنتجات");
+        heading.setTextSize(21);
+        heading.setTypeface(null, Typeface.BOLD);
+        heading.setTextColor(0xFF172033);
+        galleryPanel.addView(heading, new LinearLayout.LayoutParams(-1, -2));
+
+        galleryStatus = new TextView(this);
+        galleryStatus.setText("جارٍ بدء فحص المنتجات...");
+        galleryStatus.setTextSize(13);
+        galleryStatus.setTextColor(0xFF596579);
+        galleryStatus.setPadding(0, dp(6), 0, dp(10));
+        galleryPanel.addView(galleryStatus, new LinearLayout.LayoutParams(-1, -2));
+
+        ScrollView scroll = new ScrollView(this);
+        galleryGrid = new LinearLayout(this);
+        galleryGrid.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(galleryGrid, new ScrollView.LayoutParams(-1, -2));
+        galleryPanel.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        Button newSearch = new Button(this);
+        newSearch.setText("البحث عن صورة أخرى");
+        newSearch.setOnClickListener(v -> {
+            stopCandidateValidation();
+            setContentView(mainView);
+        });
+        galleryPanel.addView(newSearch, new LinearLayout.LayoutParams(-1, -2));
+
+        productPanel = new LinearLayout(this);
+        productPanel.setOrientation(LinearLayout.VERTICAL);
+        productPanel.setVisibility(View.GONE);
+        productPanel.setBackgroundColor(0xFFFFFFFF);
+
+        Button backToGallery = new Button(this);
+        backToGallery.setText("العودة إلى صور النتائج");
+        backToGallery.setOnClickListener(v -> {
+            if (productWebView != null) {
+                productWebView.stopLoading();
+                productPanel.removeView(productWebView);
+                productWebView.destroy();
+                productWebView = null;
+            }
+            productPanel.setVisibility(View.GONE);
+            galleryPanel.setVisibility(View.VISIBLE);
+        });
+        productPanel.addView(backToGallery, new LinearLayout.LayoutParams(-1, -2));
+
+        resultsRoot.addView(galleryPanel, new LinearLayout.LayoutParams(-1, 0, 1));
+        resultsRoot.addView(productPanel, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        // Keep the validator attached but invisible so it can continue checking
+        // candidates even while a product opened from a card is being viewed.
+        validatorWebView = new WebView(this);
+        validatorWebView.setVisibility(View.INVISIBLE);
+        validatorWebView.setAlpha(0f);
+        resultsRoot.addView(validatorWebView, new LinearLayout.LayoutParams(1, 1));
+        setContentView(resultsRoot);
+    }
+
+    private void stopCandidateValidation() {
+        if (validatorWebView != null) {
+            validatorWebView.stopLoading();
+            validatorWebView.destroy();
+            validatorWebView = null;
+        }
+    }
+
+    private void addProductImageCard(Bitmap bitmap, String url) {
+        if (bitmap == null || galleryGrid == null) return;
+        if (galleryCardCount % 2 == 0) {
+            currentGalleryRow = new LinearLayout(this);
+            currentGalleryRow.setOrientation(LinearLayout.HORIZONTAL);
+            galleryGrid.addView(currentGalleryRow, new LinearLayout.LayoutParams(-1, -2));
+        }
+        ImageView image = new ImageView(this);
+        image.setImageBitmap(bitmap);
+        image.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+        image.setBackgroundColor(0xFFE8EBF0);
+        image.setContentDescription("فتح المنتج");
+        LinearLayout.LayoutParams imageParams = new LinearLayout.LayoutParams(0, dp(174), 1f);
+        imageParams.setMargins(dp(4), dp(4), dp(4), dp(4));
+        currentGalleryRow.addView(image, imageParams);
+        image.setOnClickListener(v -> openProductFromCard(url));
+        galleryCardCount++;
+        if (galleryCardCount % 2 == 1) {
+            View spacer = new View(this);
+            currentGalleryRow.addView(spacer, new LinearLayout.LayoutParams(0, dp(174), 1f));
+        }
+        if (galleryStatus != null) {
+            galleryStatus.setText("تم عرض " + galleryCardCount + " منتج ناجح. يستمر فحص بقية النتائج...");
+        }
+    }
+
+    private void openProductFromCard(String url) {
+        if (resultsRoot == null || productPanel == null) return;
+        galleryPanel.setVisibility(View.GONE);
+        productPanel.setVisibility(View.VISIBLE);
+        if (productWebView != null) {
+            productPanel.removeView(productWebView);
+            productWebView.destroy();
+        }
+        productWebView = new WebView(this);
+        productWebView.getSettings().setJavaScriptEnabled(true);
+        productWebView.getSettings().setDomStorageEnabled(true);
+        productWebView.getSettings().setLoadWithOverviewMode(true);
+        productWebView.getSettings().setUseWideViewPort(true);
+        productWebView.setWebChromeClient(new WebChromeClient());
+        productWebView.setWebViewClient(new WebViewClient());
+        productPanel.addView(productWebView, new LinearLayout.LayoutParams(-1, 0, 1));
+        productWebView.loadUrl(url);
+    }
+
+    private Bitmap downloadProductImage(String imageUrl) {
+        HttpURLConnection connection = null;
+        try {
+            URL parsed = new URL(imageUrl);
+            if (!"https".equalsIgnoreCase(parsed.getProtocol())
+                    && !"http".equalsIgnoreCase(parsed.getProtocol())) return null;
+            connection = (HttpURLConnection) parsed.openConnection();
+            connection.setConnectTimeout(10000);
+            connection.setReadTimeout(15000);
+            connection.setInstanceFollowRedirects(true);
+            connection.setRequestProperty("User-Agent",
+                    "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36");
+            try (InputStream input = connection.getInputStream()) {
+                BitmapFactory.Options options = new BitmapFactory.Options();
+                options.inSampleSize = 2;
+                return BitmapFactory.decodeStream(input, null, options);
+            }
+        } catch (Exception ignored) {
+            return null;
+        } finally {
+            if (connection != null) connection.disconnect();
         }
     }
 
@@ -783,48 +939,42 @@ public class MainActivity extends Activity {
     // captcha/login redirects, and non-product destinations advance to the next URL.
     private void openProductCandidates(List<String> urls, int index) {
         if (index >= urls.size()) {
-            showProductLinks(urls);
+            if (galleryStatus != null) {
+                galleryStatus.setText("اكتمل الفحص: عُرضت " + galleryCardCount
+                        + " بطاقة لمنتجات نجح اختبارها من أصل " + urls.size() + " رابطًا.");
+            }
+            stopCandidateValidation();
             return;
         }
+
         final int attempt = index;
         final String candidate = urls.get(index);
         final boolean[] handled = {false};
 
-        LinearLayout page = new LinearLayout(this);
-        page.setOrientation(LinearLayout.VERTICAL);
-        page.setBackgroundColor(0xFFFFFFFF);
-
-        Button back = new Button(this);
-        back.setText("رجوع إلى البحث");
-        page.addView(back, new LinearLayout.LayoutParams(-1, -2));
-
-        TextView message = new TextView(this);
-        message.setText("تجربة رابط المنتج " + (index + 1) + " من " + urls.size() + "...");
-        message.setTextSize(14);
-        message.setPadding(12, 8, 12, 8);
-        message.setTextColor(0xFF263247);
-        page.addView(message, new LinearLayout.LayoutParams(-1, -2));
-
-        productWebView = new WebView(this);
-        productWebView.getSettings().setJavaScriptEnabled(true);
-        productWebView.getSettings().setDomStorageEnabled(true);
-        productWebView.getSettings().setLoadWithOverviewMode(true);
-        productWebView.getSettings().setUseWideViewPort(true);
-        productWebView.setWebChromeClient(new WebChromeClient());
+        stopCandidateValidation();
+        validatorWebView = new WebView(this);
+        validatorWebView.setVisibility(View.INVISIBLE);
+        validatorWebView.setAlpha(0f);
+        validatorWebView.getSettings().setJavaScriptEnabled(true);
+        validatorWebView.getSettings().setDomStorageEnabled(true);
+        validatorWebView.getSettings().setLoadsImagesAutomatically(true);
+        validatorWebView.getSettings().setUserAgentString(
+                "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36");
+        resultsRoot.addView(validatorWebView, new LinearLayout.LayoutParams(1, 1));
 
         Runnable failAndContinue = () -> {
             if (handled[0]) return;
             handled[0] = true;
-            if (productWebView != null) {
-                productWebView.stopLoading();
-                productWebView.destroy();
-                productWebView = null;
+            stopCandidateValidation();
+            if (galleryStatus != null) {
+                galleryStatus.setText("تم تجاوز نتيجة غير صالحة (" + (attempt + 1)
+                        + "/" + urls.size() + "). البطاقات الناجحة: " + galleryCardCount
+                        + " — جارٍ اختبار التالية...");
             }
-            message.setText("تعذر فتح الرابط " + (attempt + 1) + ". جارٍ تجربة الرابط التالي...");
-            uiHandler.postDelayed(() -> openProductCandidates(urls, attempt + 1), 700);
+            uiHandler.postDelayed(() -> openProductCandidates(urls, attempt + 1), 450);
         };
 
-        productWebView.setWebViewClient(new WebViewClient() {
+        validatorWebView.setWebViewClient(new WebViewClient() {
             @Override public void onReceivedError(WebView view, android.webkit.WebResourceRequest request,
                     android.webkit.WebResourceError error) {
                 if (request.isForMainFrame()) failAndContinue.run();
@@ -840,29 +990,59 @@ public class MainActivity extends Activity {
             @Override public void onPageFinished(WebView view, String loadedUrl) {
                 if (handled[0]) return;
                 String finalUrl = view.getUrl();
-                if (finalUrl != null && isProductUrl(finalUrl)) {
-                    handled[0] = true;
-                    message.setText("تم فتح صفحة المنتج بنجاح (" + (attempt + 1) + " من " + urls.size() + ").");
-                } else {
+                if (finalUrl == null || !isProductUrl(finalUrl)) {
                     failAndContinue.run();
+                    return;
                 }
+                String script = "(function(){"
+                        + "var meta=document.querySelector('meta[property=\"og:image\"]')"
+                        + "||document.querySelector('meta[name=\"twitter:image\"]');"
+                        + "var image=meta?(meta.content||meta.getAttribute('content')):'';"
+                        + "if(!image){var imgs=Array.from(document.images).filter(function(i){"
+                        + "return i.naturalWidth>120&&i.naturalHeight>80;});"
+                        + "imgs.sort(function(a,b){return (b.naturalWidth*b.naturalHeight)-(a.naturalWidth*a.naturalHeight);});"
+                        + "if(imgs.length)image=imgs[0].currentSrc||imgs[0].src;}"
+                        + "return JSON.stringify({page:location.href,image:image});"
+                        + "})()";
+                view.evaluateJavascript(script, value -> {
+                    if (handled[0]) return;
+                    try {
+                        Object decoded = new org.json.JSONTokener(value == null ? "null" : value).nextValue();
+                        String payload = decoded instanceof String ? (String) decoded : String.valueOf(decoded);
+                        org.json.JSONObject data = new org.json.JSONObject(payload);
+                        String imageUrl = data.optString("image", "");
+                        if (imageUrl.isEmpty() || (!imageUrl.startsWith("https://")
+                                && !imageUrl.startsWith("http://"))) {
+                            failAndContinue.run();
+                            return;
+                        }
+                        handled[0] = true;
+                        stopCandidateValidation();
+                        if (galleryStatus != null) {
+                            galleryStatus.setText("نجح اختبار المنتج " + (attempt + 1) + "/"
+                                    + urls.size() + ". جارٍ تحميل صورته...");
+                        }
+                        worker.execute(() -> {
+                            Bitmap bitmap = downloadProductImage(imageUrl);
+                            runOnUiThread(() -> {
+                                if (bitmap != null) addProductImageCard(bitmap, candidate);
+                                openProductCandidates(urls, attempt + 1);
+                            });
+                        });
+                    } catch (Exception ignored) {
+                        failAndContinue.run();
+                    }
+                });
             }
         });
 
-        page.addView(productWebView, new LinearLayout.LayoutParams(-1, 0, 1));
-        back.setOnClickListener(v -> {
-            if (productWebView != null) {
-                productWebView.stopLoading();
-                productWebView.destroy();
-                productWebView = null;
-            }
-            setContentView(mainView);
-        });
-        setContentView(page);
-
+        if (galleryStatus != null) {
+            galleryStatus.setText("اختبار المنتج " + (attempt + 1) + " من " + urls.size()
+                    + " — البطاقات الناجحة: " + galleryCardCount);
+        }
         uiHandler.postDelayed(failAndContinue, 25000);
         try {
-            productWebView.loadUrl(candidate);
+            validatorWebView.loadUrl(candidate);
         } catch (Exception e) {
             failAndContinue.run();
         }
