@@ -1006,7 +1006,11 @@ public class MainActivity extends Activity {
             @Override public void onPageFinished(WebView view, String loadedUrl) {
                 if (handled[0]) return;
                 String finalUrl = view.getUrl();
-                if (finalUrl == null || !isProductUrl(finalUrl)) {
+                // AliExpress may redirect a valid /item/ URL to a localized or
+                // tracking URL whose path is no longer /item/{id}. Validate the
+                // original Lens candidate strictly, but only require the final
+                // navigation to remain on an AliExpress domain.
+                if (!isProductUrl(candidate) || finalUrl == null || !isAliExpress(finalUrl)) {
                     failAndContinue.run();
                     return;
                 }
