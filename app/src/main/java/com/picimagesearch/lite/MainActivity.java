@@ -9,6 +9,7 @@ import android.os.Looper;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
@@ -47,6 +48,7 @@ import org.json.JSONArray;
 public class MainActivity extends Activity {
     private static final int PICK_IMAGE = 41;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final ExecutorService imageLoader = Executors.newFixedThreadPool(2);
     private TextView status;
     private Button choose;
     private ProgressBar progress;
@@ -478,6 +480,9 @@ public class MainActivity extends Activity {
     private void stopCandidateValidation() {
         if (validatorWebView != null) {
             validatorWebView.stopLoading();
+            if (validatorWebView.getParent() instanceof android.view.ViewGroup) {
+                ((android.view.ViewGroup) validatorWebView.getParent()).removeView(validatorWebView);
+            }
             validatorWebView.destroy();
             validatorWebView = null;
         }
@@ -1022,13 +1027,15 @@ public class MainActivity extends Activity {
                             galleryStatus.setText("نجح اختبار المنتج " + (attempt + 1) + "/"
                                     + urls.size() + ". جارٍ تحميل صورته...");
                         }
-                        worker.execute(() -> {
+                        imageLoader.execute(() -> {
                             Bitmap bitmap = downloadProductImage(imageUrl);
-                            runOnUiThread(() -> {
-                                if (bitmap != null) addProductImageCard(bitmap, candidate);
-                                openProductCandidates(urls, attempt + 1);
-                            });
+                            if (bitmap != null) {
+                                runOnUiThread(() -> addProductImageCard(bitmap, candidate));
+                            }
                         });
+                        // Start checking the next result immediately; image loading
+                        // happens independently so cards appear as soon as each image arrives.
+                        uiHandler.postDelayed(() -> openProductCandidates(urls, attempt + 1), 250);
                     } catch (Exception ignored) {
                         failAndContinue.run();
                     }
@@ -1070,6 +1077,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         worker.shutdownNow();
+        imageLoader.shutdownNow();
         super.onDestroy();
     }
 }
