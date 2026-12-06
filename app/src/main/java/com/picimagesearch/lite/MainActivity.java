@@ -269,8 +269,7 @@ public class MainActivity extends Activity {
                         }
                     }
                     if (galleryStatus != null) {
-                        galleryStatus.setText("بطاقات المنتجات التي ظهرت في Google Lens: " + galleryCardCount
-                                + " — يستمر تحميل النتائج...");
+                        updateGalleryStatusCounter()
                     }
                 } catch (Exception ignored) { }
             });
@@ -285,7 +284,7 @@ public class MainActivity extends Activity {
         lastLensHeight = -1;
         lensAutoFinishStarted = false;
         createProductGallery(0);
-        galleryStatus.setText("جارٍ عرض صور المنتجات مباشرة من نتائج Google Lens...");
+        updateGalleryStatusCounter()
         backgroundLensView = new WebView(this);
         backgroundLensView.setVisibility(View.INVISIBLE);
         backgroundLensView.setAlpha(0f);
@@ -300,7 +299,7 @@ public class MainActivity extends Activity {
         backgroundLensView.addJavascriptInterface(new LensBridge(), "LensResults");
         backgroundLensView.setWebViewClient(new WebViewClient() {
             @Override public void onPageFinished(WebView view, String url) {
-                if (galleryStatus != null) galleryStatus.setText("Google Lens جاهز. تُنشأ البطاقات فور ظهور النتائج...");
+                if (galleryStatus != null) updateGalleryStatusCounter()
                 pollLensDom();
             }
         });
@@ -342,9 +341,9 @@ public class MainActivity extends Activity {
                 if(height==lastLensHeight && top+client>=height-12) stableBottomPolls++; else stableBottomPolls=0;
                 lastLensHeight=height;
             } catch(Exception ignored) { }
-            if(galleryStatus!=null) galleryStatus.setText("نتائج البحث الجارية: "+galleryCardCount);
+            if(galleryStatus!=null) updateGalleryStatusCounter()
             if(stableBottomPolls>=10) {
-                if(galleryStatus!=null) galleryStatus.setText("نتائج البحث الجارية: "+galleryCardCount);
+                if(galleryStatus!=null) updateGalleryStatusCounter()
                 uiHandler.postDelayed(this::pollLensDom,5000);
             } else {
                 uiHandler.postDelayed(this::pollLensDom,1200);
@@ -356,9 +355,14 @@ public class MainActivity extends Activity {
         // Results are streamed into the gallery; never stop at the first URL.
     }
 
+    private void updateGalleryStatusCounter() {
+        if (galleryStatus != null) {
+            galleryStatus.setText("نتائج البحث الجارية: " + galleryCardCount);
+        }
+    }
+
     private void finishLensResults() {
-        if (galleryStatus != null) galleryStatus.setText("عدد روابط المنتجات المكتشفة: " + collectedLensLinks.size()
-                + " — البطاقات التي التُقطت صورها: " + galleryCardCount);
+        if (galleryStatus != null) updateGalleryStatusCounter()
     }
 
         private int dp(int value) {
@@ -383,7 +387,7 @@ public class MainActivity extends Activity {
         heading.setTextColor(0xFF172033);
         galleryPanel.addView(heading, new LinearLayout.LayoutParams(-1,-2));
         galleryStatus = new TextView(this);
-        galleryStatus.setText("في انتظار نتائج Google Lens...");
+        updateGalleryStatusCounter()
         galleryStatus.setTextSize(13);
         galleryStatus.setTextColor(0xFF596579);
         galleryStatus.setPadding(0,dp(6),0,dp(10));
@@ -451,7 +455,7 @@ public class MainActivity extends Activity {
         mainView.setVisibility(View.GONE);
         galleryPanel.setVisibility(View.VISIBLE);
         if (galleryStatus != null) {
-            galleryStatus.setText("تم العثور على أول رابط منتج. جارٍ تحميل صور النتائج وإضافة البطاقات...");
+            updateGalleryStatusCounter()
         }
     }
 
@@ -474,7 +478,7 @@ public class MainActivity extends Activity {
         currentGalleryRow.addView(card,params);
         card.setOnClickListener(v->{
             card.setEnabled(false);
-            galleryStatus.setText("جارٍ التحقق من رابط المنتج...");
+            updateGalleryStatusCounter()
             worker.execute(()->{
                 boolean valid=isProductReachable(url);
                 runOnUiThread(()->{
@@ -490,7 +494,7 @@ public class MainActivity extends Activity {
                         invalid.setPaintFlags(invalid.getPaintFlags()|android.graphics.Paint.STRIKE_THRU_TEXT_FLAG);
                         card.addView(invalid,new FrameLayout.LayoutParams(-1,-1));
                         card.setOnClickListener(null);
-                        galleryStatus.setText("تم شطب بطاقة لأن رابط المنتج غير صالح.");
+                        updateGalleryStatusCounter()
                     }
                 });
             });
@@ -498,7 +502,7 @@ public class MainActivity extends Activity {
         // Keep each row at two weighted slots. A temporary spacer after
         // the first card changes row measurement when the next card arrives.
         galleryCardCount++;
-        if(galleryStatus!=null)galleryStatus.setText("تم إنشاء "+galleryCardCount+" بطاقة مباشرة من صور Google Lens.");
+        if(galleryStatus!=null)updateGalleryStatusCounter()
     }
 
         // Compatibility wrapper for the unused legacy candidate flow.
@@ -937,8 +941,7 @@ public class MainActivity extends Activity {
     private void openProductCandidates(List<String> urls, int index) {
         if (index >= urls.size()) {
             if (galleryStatus != null) {
-                galleryStatus.setText("اكتمل الفحص: عُرضت " + galleryCardCount
-                        + " بطاقة لمنتجات نجح اختبارها من أصل " + urls.size() + " رابطًا.");
+                updateGalleryStatusCounter()
             }
             stopCandidateValidation();
             return;
@@ -964,9 +967,7 @@ public class MainActivity extends Activity {
             handled[0] = true;
             stopCandidateValidation();
             if (galleryStatus != null) {
-                galleryStatus.setText("تم تجاوز نتيجة غير صالحة (" + (attempt + 1)
-                        + "/" + urls.size() + "). البطاقات الناجحة: " + galleryCardCount
-                        + " — جارٍ اختبار التالية...");
+                updateGalleryStatusCounter()
             }
             uiHandler.postDelayed(() -> openProductCandidates(urls, attempt + 1), 450);
         };
@@ -1036,8 +1037,7 @@ public class MainActivity extends Activity {
                         handled[0] = true;
                         stopCandidateValidation();
                         if (galleryStatus != null) {
-                            galleryStatus.setText("نجح اختبار المنتج " + (attempt + 1) + "/"
-                                    + urls.size() + ". جارٍ تحميل صورته...");
+                            updateGalleryStatusCounter()
                         }
                         imageLoader.execute(() -> {
                             Bitmap bitmap = downloadProductImage(imageUrl);
@@ -1056,8 +1056,7 @@ public class MainActivity extends Activity {
         });
 
         if (galleryStatus != null) {
-            galleryStatus.setText("اختبار المنتج " + (attempt + 1) + " من " + urls.size()
-                    + " — البطاقات الناجحة: " + galleryCardCount);
+            updateGalleryStatusCounter()
         }
         uiHandler.postDelayed(failAndContinue, 25000);
         try {
