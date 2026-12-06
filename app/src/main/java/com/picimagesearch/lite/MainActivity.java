@@ -10,6 +10,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
 import android.widget.ImageView;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
@@ -59,6 +60,7 @@ public class MainActivity extends Activity {
     private LinearLayout resultsRoot, galleryPanel, productPanel, galleryGrid, currentGalleryRow;
     private TextView galleryStatus;
     private int galleryCardCount = 0;
+    private final Set<String> displayedProductKeys = new LinkedHashSet<>();
     private ValueCallback<Uri[]> lensFileCallback;
 
     @Override public void onCreate(Bundle state) {
@@ -166,6 +168,7 @@ public class MainActivity extends Activity {
         choose.setEnabled(false);
         progress.setVisibility(View.VISIBLE);
         collectedLensLinks.clear();
+        displayedProductKeys.clear();
 
         // Treat every search as a fresh install: discard the previous Lens
         // session and its cookies before starting the five-second warmup.
@@ -249,51 +252,38 @@ public class MainActivity extends Activity {
                 try {
                     JSONArray array = new JSONArray(json);
                     for (int i = 0; i < array.length(); i++) {
-                        String value = array.optString(i, "");
+                        org.json.JSONObject item = array.optJSONObject(i);
+                        if (item == null) continue;
+                        String rawUrl = item.optString("href", "");
+                        String imageUrl = item.optString("image", "");
                         SearchResult parsed = new SearchResult();
-                        addGoogleResult(parsed, value);
-                        collectedLensLinks.addAll(parsed.aliexpressUrls);
+                        addGoogleResult(parsed, rawUrl);
+                        for (String productUrl : parsed.aliexpressUrls) {
+                            collectedLensLinks.add(productUrl);
+                            if (!imageUrl.isEmpty()) queueLensProductCard(productUrl, imageUrl);
+                        }
                     }
-                    if (!collectedLensLinks.isEmpty()) {
-                        // Open immediately on the first matching AliExpress product URL.
-                        autoFinishLensResults();
-                    } else if (status != null) {
-                        status.setText("صفحة Google Lens ظاهرة. جارٍ انتظار أول رابط AliExpress...");
+                    if (galleryStatus != null) {
+                        galleryStatus.setText("بطاقات المنتجات التي ظهرت في Google Lens: " + galleryCardCount
+                                + " — يستمر تحميل النتائج...");
                     }
                 } catch (Exception ignored) { }
             });
         }
     }
 
-    // Show Google's actual result page inside the app so the user can inspect
+        // Show Google's actual result page inside the app so the user can inspect
     // every visual result while we collect product links in parallel.
     private void loadLensResultsInBackground(String resultUrl) {
         lensPollCount = 0;
         stableBottomPolls = 0;
         lastLensHeight = -1;
         lensAutoFinishStarted = false;
-        if (backgroundLensView != null) {
-            backgroundLensView.stopLoading();
-            backgroundLensView.destroy();
-        }
-
-        LinearLayout page = new LinearLayout(this);
-        page.setOrientation(LinearLayout.VERTICAL);
-        page.setBackgroundColor(0xFFFFFFFF);
-
-        Button back = new Button(this);
-        back.setText("رجوع لاختيار صورة أخرى");
-        page.addView(back, new LinearLayout.LayoutParams(-1, -2));
-
-        TextView resultStatus = new TextView(this);
-        resultStatus.setText("جارٍ تحميل نتائج Google Lens...");
-        resultStatus.setTextSize(14);
-        resultStatus.setPadding(12, 8, 12, 8);
-        resultStatus.setTextColor(0xFF263247);
-        page.addView(resultStatus, new LinearLayout.LayoutParams(-1, -2));
-        status = resultStatus;
-
+        createProductGallery(0);
+        galleryStatus.setText("جارٍ عرض صور المنتجات مباشرة من نتائج Google Lens...");
         backgroundLensView = new WebView(this);
+        backgroundLensView.setVisibility(View.INVISIBLE);
+        backgroundLensView.setAlpha(0f);
         backgroundLensView.getSettings().setJavaScriptEnabled(true);
         backgroundLensView.getSettings().setDomStorageEnabled(true);
         backgroundLensView.getSettings().setLoadWithOverviewMode(true);
@@ -305,53 +295,39 @@ public class MainActivity extends Activity {
         backgroundLensView.addJavascriptInterface(new LensBridge(), "LensResults");
         backgroundLensView.setWebViewClient(new WebViewClient() {
             @Override public void onPageFinished(WebView view, String url) {
-                resultStatus.setText("صفحة Google Lens محمّلة. جارٍ فحص روابط المنتجات...");
+                if (galleryStatus != null) galleryStatus.setText("Google Lens جاهز. تُنشأ البطاقات فور ظهور النتائج...");
                 pollLensDom();
             }
         });
-
-        Button showLinks = new Button(this);
-        showLinks.setText("عرض روابط AliExpress المكتشفة");
-        page.addView(showLinks, new LinearLayout.LayoutParams(-1, -2));
-        showLinks.setOnClickListener(v -> finishLensResults());
-
-        back.setOnClickListener(v -> {
-            if (backgroundLensView != null) {
-                backgroundLensView.stopLoading();
-                backgroundLensView.destroy();
-                backgroundLensView = null;
-            }
-            choose.setEnabled(true);
-            progress.setVisibility(View.GONE);
-            setContentView(mainView);
-        });
-
-        page.addView(backgroundLensView, new LinearLayout.LayoutParams(-1, 0, 1));
-        setContentView(page);
+        resultsRoot.addView(backgroundLensView, new LinearLayout.LayoutParams(1, 1));
         backgroundLensView.loadUrl(resultUrl);
-        // The upload response may already contain a usable AliExpress URL.
-        // Do not wait for Lens scrolling in that case.
-        if (!collectedLensLinks.isEmpty()) autoFinishLensResults();
     }
 
-    // Automatically scroll the Lens result document and harvest each newly
+        // Automatically scroll the Lens result document and harvest each newly
     // loaded batch. The user only chooses the image; no manual scrolling/tap.
     private void pollLensDom() {
         if (backgroundLensView == null || lensAutoFinishStarted) return;
-        if (lensPollCount >= 90) {
-            autoFinishLensResults();
+        if (lensPollCount >= 120) {
+            lensAutoFinishStarted = true;
+            if (galleryStatus != null) galleryStatus.setText("انتهى تحميل نتائج Google Lens. البطاقات المعروضة: " + galleryCardCount);
             return;
         }
         lensPollCount++;
         String script = "(function(){"
-                + "var out=new Set();"
-                + "document.querySelectorAll('a[href]').forEach(function(a){"
-                + "['href','data-href','data-url','data-target'].forEach(function(k){var v=a.getAttribute(k);if(v)out.add(v);});"
-                + "if(a.href)out.add(a.href);});"
+                + "var out=[];var seen=new Set();"
+                + "function imgFor(a){var n=a;for(var k=0;k<6&&n;k++,n=n.parentElement){"
+                + "var imgs=n.querySelectorAll?n.querySelectorAll('img'):[];"
+                + "for(var j=0;j<imgs.length;j++){var im=imgs[j],r=im.getBoundingClientRect();"
+                + "var u=im.currentSrc||im.src||im.getAttribute('data-src')||im.getAttribute('data-lazy-src')||'';"
+                + "if(u&&r.width>=65&&r.height>=65&&im.naturalWidth>=65)return u;}}return '';}"
+                + "document.querySelectorAll('a[href]').forEach(function(a){var h=a.href||a.getAttribute('href')||'';"
+                + "if(!h||seen.has(h))return;seen.add(h);var im=imgFor(a);"
+                + "if(!im){var p=a.parentElement;if(p){var x=p.querySelector('img');if(x)im=x.currentSrc||x.src||'';}}"
+                + "out.push({href:h,image:im});});"
                 + "var el=document.scrollingElement||document.documentElement;"
-                + "var before=el.scrollTop, step=Math.max(500,Math.floor(window.innerHeight*0.85));"
-                + "el.scrollTop=Math.min(before+step,Math.max(0,el.scrollHeight-el.clientHeight));"
-                + "if(window.LensResults)window.LensResults.onLinks(JSON.stringify(Array.from(out)));"
+                + "var step=Math.max(450,Math.floor(window.innerHeight*0.8));"
+                + "el.scrollTop=Math.min(el.scrollTop+step,Math.max(0,el.scrollHeight-el.clientHeight));"
+                + "if(window.LensResults)window.LensResults.onLinks(JSON.stringify(out));"
                 + "return JSON.stringify({height:el.scrollHeight,top:el.scrollTop,client:el.clientHeight});"
                 + "})()";
         backgroundLensView.evaluateJavascript(script, value -> {
@@ -359,51 +335,30 @@ public class MainActivity extends Activity {
             try {
                 String json = value == null ? "{}" : value;
                 if (json.length() >= 2 && json.startsWith("\"") && json.endsWith("\""))
-                    json = json.substring(1, json.length() - 1).replace("\\\"", "\"").replace("\\\\", "\\");
+                    json = json.substring(1, json.length()-1).replace("\\\"","\"").replace("\\\\","\\");
                 org.json.JSONObject state = new org.json.JSONObject(json);
-                int height = state.optInt("height", 0);
-                int top = state.optInt("top", 0);
-                int client = state.optInt("client", 0);
-                if (height == lastLensHeight && top + client >= height - 12) stableBottomPolls++;
-                else stableBottomPolls = 0;
-                lastLensHeight = height;
-            } catch (Exception ignored) { }
-            if (status != null) status.setText("يفحص نتائج Google Lens تلقائيًا... روابط المنتجات: " + collectedLensLinks.size());
-            // Keep checking for delayed cards at the bottom before opening.
-            if (stableBottomPolls >= 8 && !collectedLensLinks.isEmpty()) {
-                autoFinishLensResults();
-            } else {
-                uiHandler.postDelayed(this::pollLensDom, 1600);
-            }
+                int height=state.optInt("height",0), top=state.optInt("top",0), client=state.optInt("client",0);
+                if(height==lastLensHeight && top+client>=height-12) stableBottomPolls++; else stableBottomPolls=0;
+                lastLensHeight=height;
+            } catch(Exception ignored) { }
+            if(galleryStatus!=null) galleryStatus.setText("جارٍ التقاط بطاقات Lens مباشرة... " + galleryCardCount);
+            if(stableBottomPolls>=10) {
+                lensAutoFinishStarted=true;
+                if(galleryStatus!=null) galleryStatus.setText("اكتمل تحميل النتائج. عدد البطاقات: "+galleryCardCount);
+            } else uiHandler.postDelayed(this::pollLensDom,1200);
         });
     }
 
-    private void autoFinishLensResults() {
-        if (lensAutoFinishStarted) return;
-        lensAutoFinishStarted = true;
-        if (status != null) status.setText("انتهى فحص نتائج Lens. تم العثور على " + collectedLensLinks.size() + " رابط منتج.");
-        uiHandler.postDelayed(this::finishLensResults, 180);
+        private void autoFinishLensResults() {
+        // Results are streamed into the gallery; never stop at the first URL.
     }
 
     private void finishLensResults() {
-        if (backgroundLensView != null) {
-            backgroundLensView.stopLoading();
-            backgroundLensView.destroy();
-            backgroundLensView = null;
-        }
-        progress.setVisibility(View.GONE);
-        choose.setEnabled(true);
-        ArrayList<String> urls = new ArrayList<>(collectedLensLinks);
-        if (urls.isEmpty()) {
-            status.setText("انتهى البحث، لكن Google Lens لم يُرجع روابط منتجات AliExpress قابلة للاستخراج. جرّب صورة أخرى.");
-            return;
-        }
-        createProductGallery(urls.size());
-        galleryStatus.setText("تم العثور على " + urls.size() + " رابطًا. جارٍ اختبار المنتجات وعرض الصور الناجحة...");
-        openProductCandidates(urls, 0);
+        if (galleryStatus != null) galleryStatus.setText("عدد روابط المنتجات المكتشفة: " + collectedLensLinks.size()
+                + " — البطاقات التي التُقطت صورها: " + galleryCardCount);
     }
 
-    private int dp(int value) {
+        private int dp(int value) {
         return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
     }
 
@@ -413,108 +368,118 @@ public class MainActivity extends Activity {
         resultsRoot = new LinearLayout(this);
         resultsRoot.setOrientation(LinearLayout.VERTICAL);
         resultsRoot.setBackgroundColor(0xFFF5F6F8);
-
         galleryPanel = new LinearLayout(this);
         galleryPanel.setOrientation(LinearLayout.VERTICAL);
         galleryPanel.setPadding(dp(12), dp(12), dp(12), dp(12));
-
         TextView heading = new TextView(this);
         heading.setText("نتائج المنتجات");
         heading.setTextSize(21);
         heading.setTypeface(null, Typeface.BOLD);
         heading.setTextColor(0xFF172033);
-        galleryPanel.addView(heading, new LinearLayout.LayoutParams(-1, -2));
-
+        galleryPanel.addView(heading, new LinearLayout.LayoutParams(-1,-2));
         galleryStatus = new TextView(this);
-        galleryStatus.setText("جارٍ بدء فحص المنتجات...");
+        galleryStatus.setText("في انتظار نتائج Google Lens...");
         galleryStatus.setTextSize(13);
         galleryStatus.setTextColor(0xFF596579);
-        galleryStatus.setPadding(0, dp(6), 0, dp(10));
-        galleryPanel.addView(galleryStatus, new LinearLayout.LayoutParams(-1, -2));
-
-        ScrollView scroll = new ScrollView(this);
-        galleryGrid = new LinearLayout(this);
+        galleryStatus.setPadding(0,dp(6),0,dp(10));
+        galleryPanel.addView(galleryStatus,new LinearLayout.LayoutParams(-1,-2));
+        ScrollView scroll=new ScrollView(this);
+        galleryGrid=new LinearLayout(this);
         galleryGrid.setOrientation(LinearLayout.VERTICAL);
-        scroll.addView(galleryGrid, new ScrollView.LayoutParams(-1, -2));
-        galleryPanel.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-
-        Button newSearch = new Button(this);
+        scroll.addView(galleryGrid,new ScrollView.LayoutParams(-1,-2));
+        galleryPanel.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        Button newSearch=new Button(this);
         newSearch.setText("البحث عن صورة أخرى");
-        newSearch.setOnClickListener(v -> {
-            stopCandidateValidation();
+        newSearch.setOnClickListener(v->{
+            lensAutoFinishStarted=true;
+            if(backgroundLensView!=null){backgroundLensView.stopLoading();backgroundLensView.destroy();backgroundLensView=null;}
             setContentView(mainView);
         });
-        galleryPanel.addView(newSearch, new LinearLayout.LayoutParams(-1, -2));
-
-        productPanel = new LinearLayout(this);
+        galleryPanel.addView(newSearch,new LinearLayout.LayoutParams(-1,-2));
+        productPanel=new LinearLayout(this);
         productPanel.setOrientation(LinearLayout.VERTICAL);
         productPanel.setVisibility(View.GONE);
         productPanel.setBackgroundColor(0xFFFFFFFF);
-
-        Button backToGallery = new Button(this);
+        Button backToGallery=new Button(this);
         backToGallery.setText("العودة إلى صور النتائج");
-        backToGallery.setOnClickListener(v -> {
-            if (productWebView != null) {
-                productWebView.stopLoading();
-                productPanel.removeView(productWebView);
-                productWebView.destroy();
-                productWebView = null;
-            }
-            productPanel.setVisibility(View.GONE);
-            galleryPanel.setVisibility(View.VISIBLE);
+        backToGallery.setOnClickListener(v->{
+            if(productWebView!=null){productWebView.stopLoading();productPanel.removeView(productWebView);productWebView.destroy();productWebView=null;}
+            productPanel.setVisibility(View.GONE);galleryPanel.setVisibility(View.VISIBLE);
         });
-        productPanel.addView(backToGallery, new LinearLayout.LayoutParams(-1, -2));
-
-        resultsRoot.addView(galleryPanel, new LinearLayout.LayoutParams(-1, 0, 1));
-        resultsRoot.addView(productPanel, new LinearLayout.LayoutParams(-1, 0, 1));
-
-        // Keep the validator attached but invisible so it can continue checking
-        // candidates even while a product opened from a card is being viewed.
-        validatorWebView = new WebView(this);
-        validatorWebView.setVisibility(View.INVISIBLE);
-        validatorWebView.setAlpha(0f);
-        resultsRoot.addView(validatorWebView, new LinearLayout.LayoutParams(1, 1));
+        productPanel.addView(backToGallery,new LinearLayout.LayoutParams(-1,-2));
+        resultsRoot.addView(galleryPanel,new LinearLayout.LayoutParams(-1,0,1));
+        resultsRoot.addView(productPanel,new LinearLayout.LayoutParams(-1,0,1));
         setContentView(resultsRoot);
     }
 
-    private void stopCandidateValidation() {
+        private void stopCandidateValidation() {
+        // Product cards no longer use a hidden validator WebView.
         if (validatorWebView != null) {
             validatorWebView.stopLoading();
-            if (validatorWebView.getParent() instanceof android.view.ViewGroup) {
-                ((android.view.ViewGroup) validatorWebView.getParent()).removeView(validatorWebView);
-            }
+            if (validatorWebView.getParent() instanceof android.view.ViewGroup)
+                ((android.view.ViewGroup)validatorWebView.getParent()).removeView(validatorWebView);
             validatorWebView.destroy();
-            validatorWebView = null;
+            validatorWebView=null;
         }
     }
 
-    private void addProductImageCard(Bitmap bitmap, String url) {
-        if (bitmap == null || galleryGrid == null) return;
-        if (galleryCardCount % 2 == 0) {
-            currentGalleryRow = new LinearLayout(this);
+        private void queueLensProductCard(String productUrl, String lensImageUrl) {
+        String key=productUrl+"|"+lensImageUrl;
+        if(!displayedProductKeys.add(key)) return;
+        imageLoader.execute(()->{
+            Bitmap bitmap=downloadProductImage(lensImageUrl);
+            if(bitmap!=null) runOnUiThread(()->addLensProductCard(bitmap,productUrl));
+        });
+    }
+
+    private void addLensProductCard(Bitmap bitmap,String url) {
+        if(bitmap==null||galleryGrid==null)return;
+        if(galleryCardCount%2==0){
+            currentGalleryRow=new LinearLayout(this);
             currentGalleryRow.setOrientation(LinearLayout.HORIZONTAL);
-            galleryGrid.addView(currentGalleryRow, new LinearLayout.LayoutParams(-1, -2));
+            galleryGrid.addView(currentGalleryRow,new LinearLayout.LayoutParams(-1,-2));
         }
-        ImageView image = new ImageView(this);
+        FrameLayout card=new FrameLayout(this);
+        ImageView image=new ImageView(this);
         image.setImageBitmap(bitmap);
-        image.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+        image.setScaleType(ImageView.ScaleType.CENTER_CROP);
         image.setBackgroundColor(0xFFE8EBF0);
-        image.setContentDescription("فتح المنتج");
-        LinearLayout.LayoutParams imageParams = new LinearLayout.LayoutParams(0, dp(174), 1f);
-        imageParams.setMargins(dp(4), dp(4), dp(4), dp(4));
-        currentGalleryRow.addView(image, imageParams);
-        image.setOnClickListener(v -> openProductFromCard(url));
+        card.addView(image,new FrameLayout.LayoutParams(-1,-1));
+        LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(0,dp(174),1f);
+        params.setMargins(dp(4),dp(4),dp(4),dp(4));
+        currentGalleryRow.addView(card,params);
+        card.setOnClickListener(v->{
+            card.setEnabled(false);
+            galleryStatus.setText("جارٍ التحقق من رابط المنتج...");
+            worker.execute(()->{
+                boolean valid=isProductReachable(url);
+                runOnUiThread(()->{
+                    if(valid) openProductFromCard(url);
+                    else {
+                        image.setAlpha(0.28f);
+                        TextView invalid=new TextView(this);
+                        invalid.setText("غير صالح");
+                        invalid.setTextColor(0xFFD00000);
+                        invalid.setTextSize(16);
+                        invalid.setTypeface(null,Typeface.BOLD);
+                        invalid.setGravity(Gravity.CENTER);
+                        invalid.setPaintFlags(invalid.getPaintFlags()|android.graphics.Paint.STRIKE_THRU_TEXT_FLAG);
+                        card.addView(invalid,new FrameLayout.LayoutParams(-1,-1));
+                        card.setOnClickListener(null);
+                        galleryStatus.setText("تم شطب بطاقة لأن رابط المنتج غير صالح.");
+                    }
+                });
+            });
+        });
         galleryCardCount++;
-        if (galleryCardCount % 2 == 1) {
-            View spacer = new View(this);
-            currentGalleryRow.addView(spacer, new LinearLayout.LayoutParams(0, dp(174), 1f));
+        if(galleryCardCount%2==1){
+            View spacer=new View(this);
+            currentGalleryRow.addView(spacer,new LinearLayout.LayoutParams(0,dp(174),1f));
         }
-        if (galleryStatus != null) {
-            galleryStatus.setText("تم عرض " + galleryCardCount + " منتج ناجح. يستمر فحص بقية النتائج...");
-        }
+        if(galleryStatus!=null)galleryStatus.setText("تم إنشاء "+galleryCardCount+" بطاقة مباشرة من صور Google Lens.");
     }
 
-    private void openProductFromCard(String url) {
+        private void openProductFromCard(String url) {
         if (resultsRoot == null || productPanel == null) return;
         galleryPanel.setVisibility(View.GONE);
         productPanel.setVisibility(View.VISIBLE);
