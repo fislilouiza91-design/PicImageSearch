@@ -261,6 +261,10 @@ public class MainActivity extends Activity {
                         addGoogleResult(parsed, rawUrl);
                         for (String productUrl : parsed.aliexpressUrls) {
                             collectedLensLinks.add(productUrl);
+                            // Reveal the independent gallery as soon as Lens yields
+                            // its first AliExpress product URL. Do not wait for the
+                            // preview image download to finish (or succeed).
+                            revealProductGallery();
                             if (!imageUrl.isEmpty()) queueLensProductCard(productUrl, imageUrl);
                         }
                     }
@@ -441,13 +445,19 @@ public class MainActivity extends Activity {
         });
     }
 
+    private void revealProductGallery() {
+        if (galleryDisplayed || galleryPanel == null || mainView == null) return;
+        galleryDisplayed = true;
+        mainView.setVisibility(View.GONE);
+        galleryPanel.setVisibility(View.VISIBLE);
+        if (galleryStatus != null) {
+            galleryStatus.setText("تم العثور على أول رابط منتج. جارٍ تحميل صور النتائج وإضافة البطاقات...");
+        }
+    }
+
     private void addLensProductCard(Bitmap bitmap,String url) {
         if(bitmap==null||galleryGrid==null)return;
-        if(!galleryDisplayed){
-            galleryDisplayed=true;
-            mainView.setVisibility(View.GONE);
-            galleryPanel.setVisibility(View.VISIBLE);
-        }
+        revealProductGallery();
         if(galleryCardCount%2==0){
             currentGalleryRow=new LinearLayout(this);
             currentGalleryRow.setOrientation(LinearLayout.HORIZONTAL);
