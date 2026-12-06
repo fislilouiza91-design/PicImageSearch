@@ -342,9 +342,9 @@ public class MainActivity extends Activity {
                 if(height==lastLensHeight && top+client>=height-12) stableBottomPolls++; else stableBottomPolls=0;
                 lastLensHeight=height;
             } catch(Exception ignored) { }
-            if(galleryStatus!=null) galleryStatus.setText("نتائج البحث الجارية: "+collectedLensLinks.size());
+            if(galleryStatus!=null) galleryStatus.setText("نتائج البحث الجارية: "+galleryCardCount);
             if(stableBottomPolls>=10) {
-                if(galleryStatus!=null) galleryStatus.setText("نتائج البحث الجارية: "+collectedLensLinks.size());
+                if(galleryStatus!=null) galleryStatus.setText("نتائج البحث الجارية: "+galleryCardCount);
                 uiHandler.postDelayed(this::pollLensDom,5000);
             } else {
                 uiHandler.postDelayed(this::pollLensDom,1200);
