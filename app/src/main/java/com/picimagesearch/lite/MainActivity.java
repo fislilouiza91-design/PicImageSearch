@@ -722,7 +722,7 @@ public class MainActivity extends Activity {
                 URI parsed = new URI(u);
                 String host = parsed.getHost();
 
-                if (isAliExpress(u) && isProductUrl(u)) {
+                if (isAliExpress(u)) {
                     result.aliexpressUrls.add(u);
                     continue;
                 }
@@ -920,8 +920,7 @@ public class MainActivity extends Activity {
             int code = c.getResponseCode();
             String finalUrl = c.getURL().toString();
             c.disconnect();
-            return code >= 200 && code < 400 && isAliExpress(finalUrl)
-                    && (finalUrl.contains("/item/") || finalUrl.matches(".*/i/\\d+\\.html.*"));
+            return code >= 200 && code < 400 && isAliExpress(finalUrl);
         } catch (Exception ignored) { return false; }
     }
 
@@ -1006,11 +1005,9 @@ public class MainActivity extends Activity {
             @Override public void onPageFinished(WebView view, String loadedUrl) {
                 if (handled[0]) return;
                 String finalUrl = view.getUrl();
-                // AliExpress may redirect a valid /item/ URL to a localized or
-                // tracking URL whose path is no longer /item/{id}. Validate the
-                // original Lens candidate strictly, but only require the final
-                // navigation to remain on an AliExpress domain.
-                if (!isProductUrl(candidate) || finalUrl == null || !isAliExpress(finalUrl)) {
+                // Accept any URL hosted on AliExpress, not only /item/ product paths.
+                // Short links, category pages and localized/tracking URLs are valid too.
+                if (!isAliExpress(candidate) || finalUrl == null || !isAliExpress(finalUrl)) {
                     failAndContinue.run();
                     return;
                 }
