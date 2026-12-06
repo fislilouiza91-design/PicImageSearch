@@ -254,11 +254,10 @@ public class MainActivity extends Activity {
                         addGoogleResult(parsed, value);
                         collectedLensLinks.addAll(parsed.aliexpressUrls);
                     }
-                    if (!collectedLensLinks.isEmpty()) {
-                        // Open immediately on the first matching AliExpress product URL.
-                        autoFinishLensResults();
-                    } else if (status != null) {
-                        status.setText("صفحة Google Lens ظاهرة. جارٍ انتظار أول رابط AliExpress...");
+                    // Never finish on the first match. Lens adds result cards lazily;
+                    // keep harvesting until the page has been fully traversed.
+                    if (status != null) {
+                        status.setText("يجمع نتائج Google Lens... روابط AliExpress: " + collectedLensLinks.size());
                     }
                 } catch (Exception ignored) { }
             });
@@ -329,28 +328,40 @@ public class MainActivity extends Activity {
         page.addView(backgroundLensView, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(page);
         backgroundLensView.loadUrl(resultUrl);
-        // The upload response may already contain a usable AliExpress URL.
-        // Do not wait for Lens scrolling in that case.
-        if (!collectedLensLinks.isEmpty()) autoFinishLensResults();
+        // Even if the upload response contains links, continue traversing the
+        // Lens page: more product cards may appear only after scrolling.
     }
 
     // Automatically scroll the Lens result document and harvest each newly
     // loaded batch. The user only chooses the image; no manual scrolling/tap.
     private void pollLensDom() {
         if (backgroundLensView == null || lensAutoFinishStarted) return;
-        if (lensPollCount >= 90) {
+        if (lensPollCount >= 120) {
             autoFinishLensResults();
             return;
         }
         lensPollCount++;
         String script = "(function(){"
                 + "var out=new Set();"
+                + "function add(v){if(v&&typeof v==='string'&&/aliexpress/i.test(v))out.add(v);}"
                 + "document.querySelectorAll('a[href]').forEach(function(a){"
-                + "['href','data-href','data-url','data-target'].forEach(function(k){var v=a.getAttribute(k);if(v)out.add(v);});"
-                + "if(a.href)out.add(a.href);});"
+                + "add(a.href);Array.from(a.attributes||[]).forEach(function(x){add(x.value);});"
+                + "});"
+                + "document.querySelectorAll('[data-href],[data-url],[data-target],[data-item], [onclick]').forEach(function(e){"
+                + "Array.from(e.attributes||[]).forEach(function(x){add(x.value);});"
+                + "});"
+                + "document.querySelectorAll('script').forEach(function(s){add(s.textContent||'');});"
+                + "var html=document.documentElement?document.documentElement.outerHTML:'';"
+                + "var matches=html.match(/https?[^\\s\\\"'<>\\\\]*aliexpress[^\\s\\\"'<>\\\\]*/ig)||[];"
+                + "matches.forEach(add);"
                 + "var el=document.scrollingElement||document.documentElement;"
-                + "var before=el.scrollTop, step=Math.max(500,Math.floor(window.innerHeight*0.85));"
+                + "var step=Math.max(450,Math.floor(window.innerHeight*0.72));"
+                + "var before=el.scrollTop;"
                 + "el.scrollTop=Math.min(before+step,Math.max(0,el.scrollHeight-el.clientHeight));"
+                + "window.scrollBy(0,step);"
+                + "document.querySelectorAll('*').forEach(function(e){"
+                + "if(e.scrollHeight>e.clientHeight+180&&e.clientHeight>100){"
+                + "e.scrollTop=Math.min(e.scrollTop+step,e.scrollHeight-e.clientHeight);}});"
                 + "if(window.LensResults)window.LensResults.onLinks(JSON.stringify(Array.from(out)));"
                 + "return JSON.stringify({height:el.scrollHeight,top:el.scrollTop,client:el.clientHeight});"
                 + "})()";
@@ -370,7 +381,7 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) { }
             if (status != null) status.setText("يفحص نتائج Google Lens تلقائيًا... روابط المنتجات: " + collectedLensLinks.size());
             // Keep checking for delayed cards at the bottom before opening.
-            if (stableBottomPolls >= 8 && !collectedLensLinks.isEmpty()) {
+            if (stableBottomPolls >= 10) {
                 autoFinishLensResults();
             } else {
                 uiHandler.postDelayed(this::pollLensDom, 1600);
