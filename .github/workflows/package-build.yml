@@ -1,0 +1,40 @@
+name: Package build verification
+
+on:
+  push:
+    branches: [verify-package-build]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install build tools
+        run: python -m pip install --upgrade pip build
+
+      - name: Build source and wheel distributions
+        run: python -m build
+
+      - name: Install built wheel
+        run: python -m pip install --no-deps dist/*.whl
+
+      - name: Verify installed package
+        run: python -c "import PicImageSearch; print('PicImageSearch import OK:', PicImageSearch.__file__)"
+
+      - name: Upload distributions
+        uses: actions/upload-artifact@v4
+        with:
+          name: PicImageSearch-dist
+          path: dist/
+          if-no-files-found: error
