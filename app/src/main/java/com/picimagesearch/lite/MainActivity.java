@@ -1049,13 +1049,6 @@ public class MainActivity extends Activity {
                         uiHandler.postDelayed(() -> openProductCandidates(urls, attempt + 1), 180);
                     }
                 });
-                        // Start checking the next result immediately; image loading
-                        // happens independently so cards appear as soon as each image arrives.
-                        uiHandler.postDelayed(() -> openProductCandidates(urls, attempt + 1), 250);
-                    } catch (Exception ignored) {
-                        failAndContinue.run();
-                    }
-                });
             }
         });
 
