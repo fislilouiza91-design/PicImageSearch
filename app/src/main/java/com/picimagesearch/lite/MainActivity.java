@@ -1063,6 +1063,22 @@ public class MainActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
+        if (productPanel != null && productPanel.getVisibility() == View.VISIBLE
+                && galleryPanel != null) {
+            if (productWebView != null && productWebView.canGoBack()) {
+                productWebView.goBack();
+                return;
+            }
+            if (productWebView != null) {
+                productWebView.stopLoading();
+                productPanel.removeView(productWebView);
+                productWebView.destroy();
+                productWebView = null;
+            }
+            productPanel.setVisibility(View.GONE);
+            galleryPanel.setVisibility(View.VISIBLE);
+            return;
+        }
         if (productWebView != null && productWebView.canGoBack()) {
             productWebView.goBack();
         } else if (productWebView != null) {
